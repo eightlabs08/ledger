@@ -1,0 +1,4 @@
+{"message": {"content": "hi", "role": "user"}, "type": "user"}
+{"message": {"content": [{"content": "done", "type": "tool_result"}], "role": "user"}, "type": "user"}
+{"subtype": "init", "type": "system"}
+{"summary": "a recap", "type": "summary"}

@@ -1,0 +1,47 @@
+"""Differential check: ./build/ledger against tools/oracle.py on hostile input.
+
+Scratch files go in build/. Cases in KNOWN diverge on purpose (see BUILDING.md).
+
+Usage: python3 -I tools/hostile_check.py
+"""
+import json, subprocess, sys, pathlib
+root = pathlib.Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(root / "tools"))
+import oracle
+from importlib import util
+spec = util.spec_from_file_location("compare", root / "compare.py"); cmp = util.module_from_spec(spec); spec.loader.exec_module(cmp)
+u = b'{"message":{"model":"claude-opus-5-6","usage":{"input_tokens":%s}}}'
+def m(model): return json.dumps({"message":{"model":model,"usage":{"input_tokens":1},"content":[{"type":"tool_use","name":model}]}}).encode()
+cases = {
+ "bom": b"\xef\xbb\xbf{}\n{}", "crlf": b"{}\r\n\r\n{}\r\n", "bad_utf8": b'{"a":"\x80"}\n{}', "formfeed": b"\x0c\n\x0b{}\n{}\x0c\n{}",
+ "nul": b"{}\x00\n\x00\n{}", "nan": b'{"a":NaN}\n{"a":-Infinity}\n{"a":1e999}',
+ "numbers": b"\n".join(u % v for v in [b"-0", b"-5", b"1E3", b"1.0", b"007", b"null", b"[1]", b"{}", b"9223372036854775807" ]),
+ "deep": b"[" * 500 + b"]" * 500, "unicode": m("caf\u00e9 \u65e5\u672c \"q\" \\ \n \t \x01 \U0001F600") + b"\n" + m(""),
+ "shapes": b'{"message":[]}\n{"message":{"usage":[],"content":{}}}\n[{"message":{}}]\nnull\n"s"\n{"message":{"content":[null,[],{"type":["tool_use"],"name":"x"}]}}',
+ "dup": b'{"message":{"usage":{"input_tokens":1}},"message":{"model":"z","usage":{"input_tokens":2}}}',
+ "cr_only": b"{}\r{}", "no_trailing": b"{}\n{}", "only_newlines": b"\n\n\n",
+ "huge_line": b'{"a":"' + b"x" * 3_000_000 + b'"}\n' + u % b"1",
+ "bigint_tok": u % b"99999999999999999999",
+ "lone_surrogate_model": b'{"message":{"model":"\\ud800","usage":{}}}',
+}
+KNOWN = {"bigint_tok", "lone_surrogate_model"}
+(root / "build").mkdir(exist_ok=True)
+unexpected = 0
+for name, data in cases.items():
+    p = root / "build" / f"d-{name}.jsonl"; p.write_bytes(data)
+    exp = oracle.summarize(str(p), cmp.PRICING)
+    try:
+        r = subprocess.run([str(root/"build"/"ledger"), str(p)], capture_output=True, timeout=60)
+        if r.returncode:
+            probs = [f"  exit {r.returncode}: {r.stderr[:300]!r}"]
+        else:
+            probs = cmp.diff(exp, json.loads(r.stdout.decode("utf-8")))
+    except (OSError, ValueError, subprocess.TimeoutExpired) as e:
+        probs = [f"  {type(e).__name__}: {e}"]
+    status = "ok   " if not probs else "known" if name in KNOWN else "FAIL "
+    unexpected += status == "FAIL "
+    print(status, name)
+    if status == "FAIL ":
+        print(*probs, sep="\n")
+print(f"{unexpected} unexpected divergence(s) in {len(cases)} cases")
+sys.exit(1 if unexpected else 0)

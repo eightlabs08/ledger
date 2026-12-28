@@ -59,8 +59,8 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
         std.sys.Stdio.write_out(out)?
         0
     } catch {
-        std.sys.IoError { path, kind } => {
-            std.sys.Stdio.eprintln("ledger: cannot read or write: $path ($kind)")
+        std.sys.IoError { kind } => {
+            std.sys.Stdio.eprintln("ledger: ${args[0]}: $kind")
             1
         }
     }

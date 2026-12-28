@@ -1,11 +1,12 @@
-"""Acceptance test for the Blood 'ledger' analyzer (Task 2).
+"""Acceptance test for the Blood 'ledger' analyzer and its Node twin.
 
-Runs the built Blood binary on the 20 MB fixture and five edge fixtures and asserts
+Runs the built Blood binary and then the Node twin on the 20 MB fixture and five edge fixtures and asserts
 its stdout JSON equals the reference oracle (tools/oracle.py) on the same file:
 every integer field exactly, cost_usd within 1e-6.
 
-The binary is whatever the env var LEDGER_CMD names (default ./build/ledger); the
-.jsonl path is appended as the final argument. Build Task 2 so this passes.
+The commands come from the env vars LEDGER_CMD (Blood, default ./build/ledger) and
+TWIN_CMD (default node twin/dist/analyze.mjs); the .jsonl path is appended as the
+final argument.
 
 Usage: python3 -I compare.py
 """
@@ -22,6 +23,8 @@ import oracle  # noqa: E402
 
 PRICING = json.loads((ROOT / "tools" / "pricing.json").read_text(encoding="utf-8"))
 LEDGER_CMD = os.environ.get("LEDGER_CMD", str(ROOT / "build" / "ledger"))
+TWIN_CMD = os.environ.get(
+    "TWIN_CMD", shlex.join(["node", str(ROOT / "twin" / "dist" / "analyze.mjs")]))
 
 FIXTURES = [
     ROOT / "fixtures" / "session-20mb.jsonl",
@@ -35,14 +38,14 @@ FIXTURES = [
 COST_TOL = 1e-6
 
 
-def run_ledger(path):
-    cmd = shlex.split(LEDGER_CMD) + [str(path)]
+def run_ledger(path, command=LEDGER_CMD):
+    cmd = shlex.split(command) + [str(path)]
     try:
         proc = subprocess.run(cmd, capture_output=True, text=True)
     except FileNotFoundError:
         raise RuntimeError(
-            f"ledger binary not found: {cmd[0]} "
-            f"(set LEDGER_CMD, or build Task 2 so ./build/ledger exists)")
+            f"command not found: {cmd[0]} "
+            f"(set LEDGER_CMD / TWIN_CMD, or build the analyzers first)")
     if proc.returncode != 0:
         raise RuntimeError(
             f"ledger exited {proc.returncode} on {path.name}\n"
@@ -86,29 +89,30 @@ def main():
             print(f"  {f}")
         return 1
 
+    expected_by_fixture = {f: oracle.summarize(str(f), PRICING) for f in FIXTURES}
     failures = 0
-    for fixture in FIXTURES:
-        expected = oracle.summarize(str(fixture), PRICING)
-        try:
-            actual = run_ledger(fixture)
-        except RuntimeError as err:
-            print(f"FAIL {fixture.name}: {err}")
-            failures += 1
-            continue
-        problems = diff(expected, actual)
-        if problems:
-            print(f"FAIL {fixture.name}:")
-            print("\n".join(problems))
-            failures += 1
-        else:
-            print(f"PASS {fixture.name} "
-                  f"(lines={expected['lines']}, cost_usd={expected['cost_usd']:.6f})")
+    for label, command in (("blood", LEDGER_CMD), ("twin", TWIN_CMD)):
+        for fixture, expected in expected_by_fixture.items():
+            try:
+                actual = run_ledger(fixture, command)
+            except RuntimeError as err:
+                print(f"FAIL [{label}] {fixture.name}: {err}")
+                failures += 1
+                continue
+            problems = diff(expected, actual)
+            if problems:
+                print(f"FAIL [{label}] {fixture.name}:")
+                print("\n".join(problems))
+                failures += 1
+            else:
+                print(f"PASS [{label}] {fixture.name} "
+                      f"(lines={expected['lines']}, cost_usd={expected['cost_usd']:.6f})")
 
     print()
     if failures:
-        print(f"{failures}/{len(FIXTURES)} fixtures FAILED")
+        print(f"{failures}/{2 * len(FIXTURES)} checks FAILED")
         return 1
-    print(f"all {len(FIXTURES)} fixtures match the oracle")
+    print(f"blood and twin match the oracle on all {len(FIXTURES)} fixtures")
     return 0
 
 

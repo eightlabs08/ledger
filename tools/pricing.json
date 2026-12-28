@@ -1,0 +1,11 @@
+{
+  "_source": "https://platform.claude.com/docs/en/about-claude/pricing",
+  "_accessed": "2026-12-28",
+  "_notes": "USD per 1M tokens, standard global API rates. cache_creation_input_tokens is priced at the 5-minute cache write rate because contract v1 has one cache-write class (1-hour writes cost more). Claude Haiku 5.5 is left out on purpose: its rate depends on per-request prompt length, which a flat per-model table cannot express. Model IDs checked against https://platform.claude.com/docs/en/models/overview and the Claude Haiku 4.5 model page. claude-haiku-4-5 is the alias of claude-haiku-4-5-20251001. Unlisted models cost 0.",
+  "models": {
+    "claude-opus-5-6": {"input_tokens": 4.0, "output_tokens": 20.0, "cache_read_input_tokens": 0.20, "cache_creation_input_tokens": 5.0},
+    "claude-sonnet-5-6": {"input_tokens": 2.0, "output_tokens": 10.0, "cache_read_input_tokens": 0.10, "cache_creation_input_tokens": 2.5},
+    "claude-haiku-4-5-20251001": {"input_tokens": 1.0, "output_tokens": 5.0, "cache_read_input_tokens": 0.10, "cache_creation_input_tokens": 1.25},
+    "claude-haiku-4-5": {"input_tokens": 1.0, "output_tokens": 5.0, "cache_read_input_tokens": 0.10, "cache_creation_input_tokens": 1.25}
+  }
+}

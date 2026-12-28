@@ -1,0 +1,4 @@
+{
+  "session-sample.jsonl": {"seed": 42, "target_bytes": 24576},
+  "session-20mb.jsonl": {"seed": 20261228, "target_bytes": 20971520}
+}

@@ -1,0 +1,47 @@
+namespace ledger
+
+fn probe_doc(s: str) -> str {
+    try { let d = std.json.Doc.parse(s)?; "ok" } catch { e => "bad" }
+}
+
+fn probe_skip(s: str) -> str {
+    try {
+        let c = std.json.Cursor.new(s)
+        c.skip_value()?
+        if c.at_end() { "ok" } else { "trailing@${c.offset()}" }
+    } catch { e => "bad" }
+}
+
+test "probe strictness" {
+    let cases: Vec<str> = []
+    cases.push("{\"a\":1}")
+    cases.push("{\"a\":NaN}")
+    cases.push("{\"a\":Infinity}")
+    cases.push("{\"a\":-Infinity}")
+    cases.push("{\"a\":01}")
+    cases.push("{\"a\":1.}")
+    cases.push("{\"a\":.5}")
+    cases.push("{\"a\":+1}")
+    cases.push("{\"a\":1,}")
+    cases.push("[1,]")
+    cases.push("{} x")
+    cases.push("{}{}")
+    cases.push("{\"a\":\"\t\"}")
+    cases.push("{\"a\":\"\\x\"}")
+    cases.push("{\"a\":\"\\u12\"}")
+    cases.push("{\"a\":\"\\ud800\"}")
+    cases.push("{\"a\":1e999}")
+    cases.push("{\"a\":123456789012345678901234567890}")
+    cases.push("  {}  \r")
+    cases.push("{\"a\" 1}")
+    cases.push("{a:1}")
+    cases.push("tru")
+    cases.push("\"x\"")
+    cases.push("5")
+    cases.push("{\"a\":1} //")
+    for s in cases {
+        let _ = dbg("$s => doc=${probe_doc(s)} skip=${probe_skip(s)}")
+    }
+    let c = std.json.Cursor.new("{\"a\":1,\"a\":2}")
+    let _ = dbg("dup cursor first/last: ${c.field("a")?.as_u64()?}")
+}

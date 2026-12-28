@@ -28,7 +28,6 @@ const NEWLINE = 0x0a;
 const PRICING = new URL("../../tools/pricing.json", import.meta.url);
 // An object value written with a fraction or exponent. May also match inside a string.
 const MAYBE_FLOAT = /:\s*-?\d+[.eE]/;
-const STRING_OR_NUMBER = /"(?:[^"\\]|\\.)*"|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/g;
 
 const zeroTokens = (): Tokens => ({
   input_tokens: 0,
@@ -40,15 +39,43 @@ const zeroTokens = (): Tokens => ({
 const isObject = (value: unknown): value is Json =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
+/** Index just past the string whose opening quote is at `start`. */
+function endOfString(text: string, start: number): number {
+  let i = start + 1;
+  while (i < text.length && text[i] !== '"') i += text[i] === "\\" ? 2 : 1;
+  return i + 1;
+}
+
+const startsNumber = (char: string): boolean => char === "-" || (char >= "0" && char <= "9");
+const inNumber = (char: string): boolean => startsNumber(char) || "+.eE".includes(char);
+
 /**
  * JSON.parse cannot tell 1.0 from 1, and only integers count as tokens. Re-parse
  * the (already validated) line with every non-integer literal replaced by null.
+ * Scans by index: a backtracking regex overflows on strings of millions of characters.
  */
 function withoutFloats(text: string): unknown {
-  return JSON.parse(
-    text.replace(STRING_OR_NUMBER, (token) =>
-      token[0] !== '"' && /[.eE]/.test(token) ? "null" : token),
-  );
+  let out = "";
+  let copied = 0;
+  let i = 0;
+  while (i < text.length) {
+    if (text[i] === '"') {
+      i = endOfString(text, i);
+    } else if (startsNumber(text[i])) {
+      const start = i;
+      let isFloat = false;
+      for (; i < text.length && inNumber(text[i]); i++) {
+        if (text[i] === "." || text[i] === "e" || text[i] === "E") isFloat = true;
+      }
+      if (isFloat) {
+        out += `${text.slice(copied, start)}null`;
+        copied = i;
+      }
+    } else {
+      i++;
+    }
+  }
+  return JSON.parse(out + text.slice(copied));
 }
 
 function addTools(acc: Accumulator, content: unknown): void {

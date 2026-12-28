@@ -35,3 +35,27 @@ def test_twin_matches_oracle(name, tmp_path):
     path.write_bytes(CASES[name])
     expected = oracle.summarize(str(path), compare.PRICING)
     assert compare.diff(expected, compare.run_ledger(path, compare.TWIN_CMD)) == []
+
+
+def _long_string_line(content):
+    return (b'{"message":{"model":"claude-opus-5-6","content":[{"type":"text","text":"' + content
+            + b'"}],"usage":{"input_tokens":5,"output_tokens":1.0}},"ratio":2.5}')
+
+
+LONG_LINES = {
+    "plain": _long_string_line(b"x" * 12_500_000),
+    "escapes": _long_string_line(b'\\"\\\\ 1.5 ' * 1_400_000),
+    "whitespace_and_digits_after_colon": (
+        b'{"a":' + b" " * 13_000_000 + b'1.' + b"1" * 13_000_000
+        + b',"message":{"usage":{"input_tokens":2}}}'),
+}
+
+
+@pytest.mark.parametrize("name", LONG_LINES)
+def test_twin_handles_very_long_lines_with_floats(name, tmp_path):
+    assert len(LONG_LINES[name]) > 12_000_000
+    path = tmp_path / "long.jsonl"
+    path.write_bytes(LONG_LINES[name] + b"\n")
+    expected = oracle.summarize(str(path), compare.PRICING)
+    assert expected["lines"] == 1
+    assert compare.diff(expected, compare.run_ledger(path, compare.TWIN_CMD)) == []

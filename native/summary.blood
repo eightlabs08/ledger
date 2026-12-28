@@ -34,6 +34,47 @@ pub fn Summary.new() -> Summary {
     Summary { lines: 0, totals: Tokens {}, by_model: Map.new(), by_tool: Map.new(), cost_usd: 0.0 }
 }
 
+/// Summarize a whole session held in memory.
+pub fn summarize_bytes(data: [u8]) -> Summary {
+    let acc = Summary.new()
+    let doc = std.json.Doc.new()
+    let used = take_lines(mut acc, mut doc, data, 0)
+    finish(mut acc, mut doc, data[used..data.len()])
+    acc
+}
+
+/// Fold every complete line in `data` and return how many bytes they used.
+/// The first `scanned` bytes are already known to hold no "\n".
+pub fn take_lines(mut acc: Summary, mut doc: std.json.Doc, data: [u8], scanned: u64) -> u64 {
+    let start: u64 = 0
+    let from = scanned
+    loop {
+        let end = std.bytes.find_byte(data, from, data.len(), '\n')
+        if end == data.len() {
+            break
+        }
+        add_line(mut acc, mut doc, data[start..end])
+        start = end + 1
+        from = start
+    }
+    start
+}
+
+/// Fold the unterminated last line, if any, and price the totals.
+pub fn finish(mut acc: Summary, mut doc: std.json.Doc, tail: [u8]) {
+    if !tail.is_empty() {
+        add_line(mut acc, mut doc, tail)
+    }
+    acc.cost_usd = cost_usd(acc.by_model)
+}
+
+/// The exact bytes both builds emit for a summary.
+pub fn report(acc: Summary) -> str {
+    let out = std.json.encode(acc)
+    out.push("\n")
+    out
+}
+
 /// Fold one line (without its "\n") into `acc`. Lines that are not strict JSON are skipped.
 /// `doc` is scratch storage, reused between lines.
 pub fn add_line(mut acc: Summary, mut doc: std.json.Doc, line: [u8]) {

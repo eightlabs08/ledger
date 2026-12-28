@@ -28,6 +28,23 @@ python3 -m pytest tools/                  # needs both built
 
 The twin loses precision above 2^53 on token values and totals.
 
+## Browser build (WASM)
+
+```sh
+tools/build_wasm.sh                         # writes web/ledger.wasm
+node tools/test_wasm.mjs                    # needs ./build/ledger and the 20 MB fixture
+node tools/test_wasm.mjs --limit            # also finds the largest input (uses several GB)
+LEDGER_CMD="node tools/wasm_cli.mjs" python3 -I tools/hostile_check.py
+python3 -I -m http.server -d web 8000       # then open http://localhost:8000
+```
+
+The page has to be served over HTTP; opening `index.html` as a file does not work.
+
+The build needs a clang with the wasm32 target (Apple clang has none) and a `wasm-ld` of the
+same LLVM major version or newer. Set `BLOOD_WASM_LD` and `BLOOD_CC` to choose them. With
+`BLOOD_WASM_LD` unset, the script uses an installed Android NDK (tested: NDK 27.0.12077973, LLVM 18.0.1).
+LLVM 21 clang with that older `wasm-ld` fails to link.
+
 ## Test
 
 ```sh
@@ -42,7 +59,9 @@ python3 -I tools/hostile_check.py
 ## Layout
 
 - `native/main.blood`: arguments, chunked file reading, output.
-- `native/summary.blood`: the contract v1 rules, one line at a time.
+- `native/wasm.blood`: the WASM export, over the same rules.
+- `web/`: the page, `bridge.js` and the built `ledger.wasm`.
+- `native/summary.blood`: the contract v1 rules, shared by both builds.
 - `native/pricing.blood`: rates copied from `tools/pricing.json`. A test fails if they differ.
 - `twin/analyze.ts`: the Node twin. It reads `tools/pricing.json` at run time.
 

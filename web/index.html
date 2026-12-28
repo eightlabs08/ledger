@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- Nothing may be loaded from or sent to another origin. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; form-action 'none'">
+<title>Ledger, a local Claude Code session summary</title>
+<style>
+  body { font: 16px/1.5 system-ui, sans-serif; max-width: 52rem; margin: 2rem auto; padding: 0 1rem; color: #1c1c1c; background: #fbfaf7; }
+  #drop { display: block; border: 2px dashed #888; border-radius: 8px; padding: 2.5rem 1rem; text-align: center; cursor: pointer; }
+  #drop.over, #drop:focus-within { border-color: #b4532a; background: #f6eee8; }
+  table { border-collapse: collapse; width: 100%; margin-bottom: 1.5rem; }
+  th, td { border-bottom: 1px solid #ddd; padding: .35rem .5rem; text-align: right; overflow-wrap: anywhere; }
+  th:first-child, td:first-child { text-align: left; }
+  .note { color: #555; font-size: .9rem; }
+</style>
+</head>
+<body>
+<h1>Ledger</h1>
+<p>See the tokens, tools and estimated cost in a Claude Code session file.</p>
+<p><strong>Your file never leaves this device.</strong> It is read and summarized inside this browser tab. Nothing is uploaded.</p>
+<label id="drop">
+  Drop a .jsonl session file here, or choose one
+  <br><input id="file" type="file" accept=".jsonl">
+</label>
+<p id="status" role="status"></p>
+<div id="result" hidden></div>
+<p class="note">Cost is an estimate from list rates. A model without a listed rate counts as zero. Every line is added up, so a log that repeats a message counts it more than once.</p>
+
+<script type="module">
+  import { analyze, loadLedger } from "./bridge.js";
+
+  const byId = (id) => document.getElementById(id);
+  const drop = byId("drop");
+  const status = byId("status");
+  const result = byId("result");
+  const number = new Intl.NumberFormat("en-US");
+  const FIELDS = [["input_tokens", "Input"], ["output_tokens", "Output"],
+    ["cache_read_input_tokens", "Cache read"], ["cache_creation_input_tokens", "Cache write"]];
+
+  const ledger = fetch("./ledger.wasm")
+    .then((response) => {
+      if (!response.ok) throw new Error("ledger.wasm did not load");
+      return response.arrayBuffer();
+    })
+    .then(loadLedger);
+  ledger.catch((error) => {
+    console.error(error);
+    status.textContent = "The analyzer did not load. Please reload the page.";
+  });
+
+  // Names come from the session file, so they are only ever set as text.
+  function element(tag, text) {
+    const node = document.createElement(tag);
+    if (text !== undefined) node.textContent = text;
+    return node;
+  }
+
+  function table(title, head, rows) {
+    const node = element("table");
+    const addRow = (tag, cells) => {
+      const row = node.insertRow();
+      for (const cell of cells) row.append(element(tag, cell));
+    };
+    addRow("th", head);
+    for (const row of rows) addRow("td", row);
+    result.append(element("h2", title), node);
+  }
+
+  function render(summary) {
+    result.replaceChildren();
+    const cost = summary.cost_usd.toLocaleString("en-US", { style: "currency", currency: "USD" });
+    result.append(element("h2", `Estimated cost ${cost}`),
+      element("p", `${number.format(summary.lines)} valid lines`));
+    table("Tokens", ["Kind", "Count"],
+      FIELDS.map(([key, label]) => [label, number.format(summary.totals[key])]));
+    table("Models", ["Model", ...FIELDS.map(([, label]) => label), "Messages"],
+      Object.entries(summary.by_model).map(([model, counts]) =>
+        [model, ...FIELDS.map(([key]) => number.format(counts[key])), number.format(counts.messages)]));
+    table("Tools", ["Tool", "Calls"],
+      Object.entries(summary.by_tool).sort((a, b) => b[1] - a[1])
+        .map(([tool, calls]) => [tool, number.format(calls)]));
+    result.hidden = false;
+  }
+
+  let latest = 0;
+  async function open(file) {
+    if (!file) return;
+    const ticket = ++latest;
+    result.hidden = true;
+    status.textContent = "Reading the file on this device";
+    try {
+      const module = await ledger;
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      if (ticket !== latest) return;
+      const start = performance.now();
+      const { summary } = analyze(module, bytes);
+      const elapsed = performance.now() - start;
+      render(summary);
+      status.textContent = `Done in ${Math.round(elapsed)} ms`;
+    } catch (error) {
+      console.error(error);
+      if (ticket === latest) {
+        status.textContent = "This file could not be summarized. It may be too large for the browser.";
+      }
+    }
+  }
+
+  byId("file").addEventListener("change", (event) => open(event.target.files[0]));
+  // Without this a file dropped beside the box would make the browser navigate to it.
+  for (const type of ["dragover", "drop"]) {
+    window.addEventListener(type, (event) => event.preventDefault());
+  }
+  drop.addEventListener("dragover", () => drop.classList.add("over"));
+  drop.addEventListener("dragleave", () => drop.classList.remove("over"));
+  drop.addEventListener("drop", (event) => {
+    drop.classList.remove("over");
+    open(event.dataTransfer.files[0]);
+  });
+</script>
+</body>
+</html>

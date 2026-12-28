@@ -75,3 +75,38 @@ The Blood binary has the rates compiled in; the twin reads them at run time.
 
 - One machine, one synthetic corpus shape, only the Node versions named above. Other versions, line sizes and hardware can change the ranking.
 - The twin loses precision on token values or totals above 2^53; the Blood build's limit is 2^63. Neither occurs in the fixtures.
+
+## WASM build
+
+Measured 2026-12-28 on the machine above, on battery power. `web/ledger.wasm` is 274,205 bytes,
+built with Blood 0.0.25 (`--target wasm32-unknown-unknown`), NDK clang and wasm-ld 18.0.1.
+It has no imports, so it has no way to reach the network or the file system.
+
+On all six fixtures its output is byte-identical to the native binary's and matches
+`tools/oracle.py`.
+
+`fixtures/session-20mb.jsonl`, 20,972,156 bytes, 30 runs.
+
+| Runtime | In-process median (min, max) | Whole-process median (min, max) | Wasm linear memory | Whole-process peak memory |
+|---|---|---|---|---|
+| Node v20.19.4 (V8) | 61.7 ms (59.2, 68.2) | 117.6 ms (112.3, 138.2) | 23.1 MB | 103.0 MB |
+| Node v24.22.3 (V8) | 58.3 ms (56.8, 64.0) | 116.3 ms (113.1, 122.3) | 23.1 MB | 108.7 MB |
+
+- In-process (`node tools/test_wasm.mjs`): new instance, copy the input in, analyze, decode
+  and `JSON.parse`. The module is already compiled and the file already read.
+- Whole-process (`node tools/wasm_cli.mjs`, timed as in the Node twin section, after 3 warm-up
+  runs): includes Node startup, reading the file and compiling the module. The native binary in
+  the same run took 44.9 ms and 2.0 MB. **WASM loses to native** on time and memory.
+- The WASM build holds the whole file in memory. The native binary streams it.
+- The whole-process times come from a different run than the Node twin table, so no
+  multiplier against the twin is claimed.
+- Browser: one run in headless Google Chrome 159.0.8154.113 showed 66 ms for the 20 MB file, and no
+  network request was made after the file was chosen.
+
+### Largest input (`node tools/test_wasm.mjs --limit`)
+
+The 20 MB fixture repeated. The largest size that worked was 2,097,215,600 bytes (2,099.4 MB of
+linear memory), on both Node v20.19.4 and v24.22.3. The next size tried, 2,621,519,500 bytes,
+failed to allocate. Sizes in between were not tried. Browsers have their own, possibly lower,
+limits on file and memory size; those were not measured.
+

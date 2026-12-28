@@ -24,27 +24,8 @@ pub fn summarize(path: str) -> Summary needs { std.sys.Fs } fails { std.sys.IoEr
         buf.consume(used)
         scanned = buf.len()
     }
-    if !buf.is_empty() {
-        add_line(mut acc, mut doc, buf.view_of())
-    }
-    acc.cost_usd = cost_usd(acc.by_model)
+    finish(mut acc, mut doc, buf.view_of())
     acc
-}
-
-/// Fold every complete line in `data` and return how many bytes they used.
-priv fn take_lines(mut acc: Summary, mut doc: std.json.Doc, data: [u8], scanned: u64) -> u64 {
-    let start: u64 = 0
-    let from = scanned
-    loop {
-        let end = std.bytes.find_byte(data, from, data.len(), '\n')
-        if end == data.len() {
-            break
-        }
-        add_line(mut acc, mut doc, data[start..end])
-        start = end + 1
-        from = start
-    }
-    start
 }
 
 pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
@@ -54,9 +35,7 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
         return 2
     }
     try {
-        let out = std.json.encode(summarize(args[0])?)
-        out.push("\n")
-        std.sys.Stdio.write_out(out)?
+        std.sys.Stdio.write_out(report(summarize(args[0])?))?
         0
     } catch {
         std.sys.IoError { kind } => {

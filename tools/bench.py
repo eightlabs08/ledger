@@ -85,7 +85,8 @@ def _line_count(path):
 
 def dx_metrics():
     """Developer-experience numbers that can be computed from the repo."""
-    sources = sorted((ROOT / "native").glob("*.blood"))
+    # wasm.blood is the browser entry, which the Node twin has no counterpart of.
+    sources = sorted(p for p in (ROOT / "native").glob("*.blood") if p.name != "wasm.blood")
     return {
         "blood_loc": sum(map(_line_count, sources)),
         "blood_loc_without_tests": sum(

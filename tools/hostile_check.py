@@ -3,9 +3,11 @@
 Scratch files go in build/. Cases in KNOWN diverge on purpose (see BUILDING.md).
 
 Usage: python3 -I tools/hostile_check.py
+LEDGER_CMD="node tools/wasm_cli.mjs" checks the WASM build instead.
 """
-import json, subprocess, sys, pathlib
+import json, os, shlex, subprocess, sys, pathlib
 root = pathlib.Path(__file__).resolve().parent.parent
+command = shlex.split(os.environ.get("LEDGER_CMD", str(root / "build" / "ledger")))
 sys.path.insert(0, str(root / "tools"))
 import oracle
 from importlib import util
@@ -31,7 +33,7 @@ for name, data in cases.items():
     p = root / "build" / f"d-{name}.jsonl"; p.write_bytes(data)
     exp = oracle.summarize(str(p), cmp.PRICING)
     try:
-        r = subprocess.run([str(root/"build"/"ledger"), str(p)], capture_output=True, timeout=60)
+        r = subprocess.run(command + [str(p)], capture_output=True, timeout=60)
         if r.returncode:
             probs = [f"  exit {r.returncode}: {r.stderr[:300]!r}"]
         else:

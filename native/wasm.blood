@@ -1,0 +1,18 @@
+/// The WebAssembly entry: the whole session arrives in linear memory, so no OS service is needed.
+/// The contract rules are the ones in `summary.blood`, shared with the native binary.
+namespace ledger
+
+/// Summarize the JSONL bytes in `input` into `out`.
+/// Returns the number of bytes written, or minus the number needed when `out` is too small.
+@export("analyze_jsonl")
+pub fn analyze_jsonl(input: [u8], mut out: [u8]) -> i64 {
+    let text = report(summarize_bytes(input))
+    let bytes = std.bytes.of_str(text)
+    if bytes.len() > out.len() {
+        return -bytes.len().to_i64()
+    }
+    for i in 0..bytes.len() {
+        out[i] = bytes[i]
+    }
+    bytes.len().to_i64()
+}

@@ -1,9 +1,5 @@
 namespace ledger
 
-fn probe_bytes(b: Vec<u8>) -> str {
-    try { let d = std.json.Doc.parse_bytes(b)?; "ok" } catch { e => "bad" }
-}
-
 fn deep(n: u64) -> str {
     let s = ""
     for _ in 0..n {
@@ -12,27 +8,10 @@ fn deep(n: u64) -> str {
     for _ in 0..n {
         s.push("]")
     }
-    try { let d = std.json.Doc.parse(s)?; "ok" } catch { e => "bad" }
+    let d = std.json.Doc.new()
+    try { std.json.Doc.parse_into_with(mut d, s, std.json.ParseOptions { max_depth: 100000 })?; "ok" } catch { e => "bad" }
 }
 
-test "probe bytes" {
-    let bom: Vec<u8> = [0xEF, 0xBB, 0xBF, '{', '}']
-    let badutf: Vec<u8> = ['{', '"', 'a', '"', ':', '"', 0x80, '"', '}']
-    let overlong: Vec<u8> = ['"', 0xC0, 0xAF, '"']
-    let surro: Vec<u8> = ['"', 0xED, 0xA0, 0x80, '"']
-    let ff: Vec<u8> = [12, '{', '}']
-    let vt: Vec<u8> = ['{', '}', 11]
-    let _ = dbg("bom=${probe_bytes(bom)} badutf=${probe_bytes(badutf)} overlong=${probe_bytes(overlong)}")
-    let _ = dbg("surrogate=${probe_bytes(surro)} ff=${probe_bytes(ff)} vt=${probe_bytes(vt)}")
-    let _ = dbg("d100=${deep(100)} d200=${deep(200)} d600=${deep(600)} d2000=${deep(2000)}")
-    let d = std.json.Doc.parse("{\"m\\u0065ssage\":{\"a\":1},\"x\":-7,\"y\":1e2,\"a\":1,\"a\":2}")?
-    let r = d.root()
-    let got = if r.get("a") is .Some(n) { n.as_i64() ?? -99 } else { -1 }
-    let esc = r.get("message").is_some()
-    let x = if r.get("x") is .Some(n) { n.as_i64() ?? -99 } else { -1 }
-    let y = if r.get("y") is .Some(n) { n.as_i64() ?? -99 } else { -1 }
-    let _ = dbg("docget a=$got escaped_key=$esc x=$x y_1e2=$y")
-    let f: f64 = 0.0
-    let g: f64 = 12.5 / 1000000.0
-    let _ = dbg("${std.json.encode(f)} ${std.json.encode(g)}")
+test "probe depth" {
+    let _ = dbg("d200=${deep(200)} d5000=${deep(5000)} d90000=${deep(90000)}")
 }

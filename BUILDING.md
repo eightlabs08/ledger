@@ -23,7 +23,7 @@ node twin/dist/analyze.mjs path/to/session.jsonl
 
 python3 -I compare.py                     # checks Blood and the twin
 python3 -m pytest tools/                  # needs both built
-/usr/bin/python3 -I tools/bench.py        # rewrites the comparison in BENCHMARKS.md
+/usr/bin/python3 -I tools/bench.py        # Node on PATH and Node 24; rewrites BENCHMARKS.md section
 ```
 
 The twin loses precision above 2^53 on token values and totals.

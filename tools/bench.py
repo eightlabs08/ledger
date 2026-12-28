@@ -5,7 +5,9 @@ Times are whole-process wall time with stdout discarded, after warm-up runs, wit
 two implementations alternating so that drift hits both alike. Peak memory is the
 child's ru_maxrss from wait4.
 
-Usage: /usr/bin/python3 -I tools/bench.py [--runs 30] [--warmup 3]
+Usage: /usr/bin/python3 -I tools/bench.py [--runs 30] [--warmup 3] [--node PATH]...
+Without --node it measures the node on PATH and the newest Node 24 (LTS) under nvm.
+Every Node result is labelled with its version.
 Use a Python built for the machine's own architecture: one running under Rosetta
 adds translation overhead to every process it starts, so the script refuses.
 Build both first: see BUILDING.md (Blood) and `npm run build` in twin/.
@@ -14,6 +16,7 @@ import argparse
 import datetime
 import os
 import platform
+import re
 import shlex
 import statistics
 import subprocess
@@ -27,7 +30,6 @@ BUNDLE = ROOT / "twin" / "dist" / "analyze.mjs"
 SAMPLE = ROOT / "fixtures" / "session-20mb.jsonl"
 BENCHMARKS = ROOT / "BENCHMARKS.md"
 COMMANDS = {"blood": [str(BINARY)], "node": ["node", str(BUNDLE)]}
-LABELS = {"blood": "Blood (native)", "node": "Node twin"}
 HEADING = "## Blood vs Node twin"
 # Task 2's captured build: from the acceptance test to its last commit.
 BUILD_RANGE = "8073ea7..efa172b"
@@ -94,19 +96,39 @@ def dx_metrics():
     }
 
 
-def check_correct(corpus):
-    """Raise unless both implementations match the oracle on corpus."""
+def default_nodes():
+    """The node on PATH, plus the newest nvm-installed Node 24 if there is one."""
+    nvm = Path(os.environ.get("NVM_DIR", Path.home() / ".nvm")) / "versions" / "node"
+    lts = sorted(nvm.glob("v24.*/bin/node"),
+                 key=lambda p: tuple(map(int, p.parts[-3][1:].split("."))))
+    return ["node"] + [str(path) for path in lts[-1:]]
+
+
+def node_commands(nodes):
+    """Blood plus one twin command per Node version, keyed by that version."""
+    commands = {"blood": COMMANDS["blood"]}
+    for node in nodes:
+        commands[_output(node, "-p", "process.version")] = [node, str(BUNDLE)]
+    return commands
+
+
+def check_correct(commands, corpus):
+    """Raise unless every implementation matches the oracle on corpus."""
     sys.path.insert(0, str(ROOT / "tools"))
     import compare_loader
     import oracle
 
     compare = compare_loader.compare
     expected = oracle.summarize(str(corpus), compare.PRICING)
-    for name, command in COMMANDS.items():
+    for name, command in commands.items():
         actual = compare.run_ledger(corpus, shlex.join(command))
         problems = compare.diff(expected, actual)
         if problems:
             raise RuntimeError(f"{name} is wrong on {corpus.name}:\n" + "\n".join(problems))
+
+
+def _label(name):
+    return "Blood (native)" if name == "blood" else f"Node {name} twin"
 
 
 def _table(results):
@@ -115,26 +137,61 @@ def _table(results):
              "| Implementation | Median | Min | Max | Throughput | Peak memory |",
              "|---|---|---|---|---|---|"]
     for name, row in results["implementations"].items():
-        lines.append(f"| {LABELS[name]} | {row['median_s'] * 1000:.1f} ms "
+        lines.append(f"| {_label(name)} | {row['median_s'] * 1000:.1f} ms "
                      f"| {row['min_s'] * 1000:.1f} | {row['max_s'] * 1000:.1f} "
                      f"| {row['mb_per_s']:.0f} MB/s | {row['max_rss_bytes'] / 1e6:.1f} MB |")
     return lines + ["", _verdict(results), ""]
 
 
+def _compare_time(blood, node):
+    """'faster', 'slower' or 'tied'. Overlapping min..max ranges count as a tie."""
+    if blood["max_s"] < node["min_s"]:
+        return "faster"
+    return "slower" if blood["min_s"] > node["max_s"] else "tied"
+
+
 def _verdict(results):
-    rows = results["implementations"]
-    fast, slow = sorted(rows, key=lambda name: rows[name]["median_s"])
-    ratio = rows[slow]["median_s"] / rows[fast]["median_s"]
-    lean, heavy = sorted(rows, key=lambda name: rows[name]["max_rss_bytes"])
-    memory = rows[heavy]["max_rss_bytes"] / rows[lean]["max_rss_bytes"]
-    return (f"**{LABELS[fast]} is faster: {ratio:.2f}x on median time.** "
-            f"{LABELS[lean]} uses {memory:.1f}x less peak memory.")
+    """One sentence group per Node version, wins and losses alike."""
+    rows = dict(results["implementations"])
+    blood = rows.pop("blood")
+    wins, losses = [], []
+    for version, node in rows.items():
+        outcome = _compare_time(blood, node)
+        if outcome == "faster":
+            wins.append(f"{node['median_s'] / blood['median_s']:.2f}x faster than "
+                        f"Node {version} (median time)")
+        elif outcome == "slower":
+            losses.append(f"slower than Node {version} "
+                          f"({blood['median_s'] / node['median_s']:.2f}x its median time)")
+        else:
+            losses.append(f"tied with Node {version} on time (run ranges overlap)")
+        ratio = node["max_rss_bytes"] / blood["max_rss_bytes"]
+        if ratio > 1:
+            wins.append(f"{ratio:.1f}x less peak memory than Node {version}")
+        elif ratio < 1:
+            losses.append(f"uses more peak memory than Node {version}")
+        else:
+            losses.append(f"tied with Node {version} on peak memory")
+    return (f"**Blood wins:** {'; '.join(wins) or 'nothing'}. "
+            f"**Blood loses or ties:** {'; '.join(losses) or 'no time or memory result here'}.")
+
+
+def _size_and_code_losses(metrics):
+    losses = []
+    binary, bundle = BINARY.stat().st_size, BUNDLE.stat().st_size
+    if binary >= bundle:
+        losses.append(f"shipped artifact size ({binary:,} bytes against {bundle:,}; the "
+                      "Node runtime the bundle needs is not counted)")
+    twin = metrics["twin_loc"] + metrics["twin_shim_loc"]
+    if metrics["blood_loc_without_tests"] >= twin:
+        losses.append(f"lines of code ({metrics['blood_loc_without_tests']} without tests "
+                      f"against {twin})")
+    return losses
 
 
 def environment():
-    node = _output("node", "-v")
     arch = _output("node", "-p", "process.arch")
-    lines = [f"Node {node} ({arch}), {platform.system()} "
+    lines = [f"{arch} Node, {platform.system()} "
              f"{platform.mac_ver()[0] or platform.release()}"]
     if sys.platform == "darwin":
         lines.append(_output("sysctl", "-n", "machdep.cpu.brand_string"))
@@ -156,21 +213,27 @@ def report(all_results, startup):
     metrics = dx_metrics()
     lines = [HEADING, "",
              f"Measured {datetime.date.today().isoformat()}. {environment()}.", "",
-             "Method: `/usr/bin/python3 -I tools/bench.py`. Both outputs are checked against "
+             "Method: `/usr/bin/python3 -I tools/bench.py`. Every output is checked against "
              "`tools/oracle.py` before timing. Times are whole-process wall time "
              "(startup, reading, parsing, aggregating), stdout discarded, file in the "
-             "page cache, the two implementations alternating. Both programs run their "
-             "own code on one thread and stream the file in 64 KiB reads; Node's runtime "
+             "page cache, implementations run in alternating order. Each program runs its "
+             "own code on one thread and streams the file in 64 KiB reads; Node's runtime "
              "may use extra threads for GC, JIT and file I/O. MB is 10^6 bytes. "
              "The larger corpus is the 20 MB file repeated "
              f"{LARGE_COPIES} times. All input is synthetic.", ""]
+    lines += ["### Headline", ""]
+    for results in all_results:
+        lines += [f"- `{results['corpus']}`. {_verdict(results)}"]
+    lines += [f"- **Blood also loses on:** "
+              f"{'; '.join(_size_and_code_losses(metrics)) or 'neither size nor code'}.", ""]
     for results in all_results:
         lines += _table(results)
     empty = startup["implementations"]
+    times = ", ".join(f"{_label(name)} {row['median_s'] * 1000:.1f} ms"
+                      for name, row in empty.items())
     lines += ["### Startup", "",
-              f"Median on an empty file: Blood {empty['blood']['median_s'] * 1000:.1f} ms, "
-              f"Node twin {empty['node']['median_s'] * 1000:.1f} ms. This is part of every "
-              "time above.", ""]
+              f"Median on an empty file: {times}. This is part of every time above. "
+              + _verdict(startup), ""]
     lines += [
         "### Size", "",
         "| Artifact | Bytes | Also needed to run |", "|---|---|---|",
@@ -195,7 +258,7 @@ def report(all_results, startup):
         "- Not a like-for-like DX test: the twin was written afterwards, with the oracle, "
         "the Blood solution and its hostile-input cases already available.", "",
         "### Limits", "",
-        "- One machine, one Node version, one synthetic corpus shape. Other versions, "
+        "- One machine, one synthetic corpus shape, only the Node versions named above. Other versions, "
         "line sizes and hardware can change the ranking.",
         "- The twin loses precision on token values or totals above 2^53; the Blood "
         "build's limit is 2^63. Neither occurs in the fixtures.",
@@ -203,31 +266,36 @@ def report(all_results, startup):
     return "\n".join(lines) + "\n"
 
 
-def write_section(section):
-    """Replace this script's section of BENCHMARKS.md, keeping what comes before it."""
-    text = BENCHMARKS.read_text(encoding="utf-8")
-    BENCHMARKS.write_text(text.split(HEADING)[0].rstrip() + "\n\n" + section,
-                          encoding="utf-8")
+def write_section(section, path=BENCHMARKS):
+    """Replace this script's section (up to the next "## " heading), or append it."""
+    text = path.read_text(encoding="utf-8")
+    before, found, rest = text.partition(HEADING + "\n")
+    following = re.search(r"^## ", rest, flags=re.MULTILINE) if found else None
+    after = "\n" + rest[following.start():] if following else ""
+    path.write_text(before.rstrip() + "\n\n" + section.rstrip() + "\n" + after,
+                    encoding="utf-8")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--runs", type=int, default=30)
     parser.add_argument("--warmup", type=int, default=3)
+    parser.add_argument("--node", action="append", help="node binary; repeatable")
     args = parser.parse_args()
     if is_translated():
         sys.exit("bench: this Python runs under Rosetta; use /usr/bin/python3 -I")
 
+    commands = node_commands(args.node or default_nodes())
     large = ROOT / "build" / "session-200mb.jsonl"
     large.write_bytes(SAMPLE.read_bytes() * LARGE_COPIES)
     try:
         all_results = []
         for corpus in (SAMPLE, large):
-            check_correct(corpus)
-            all_results.append(run_bench(COMMANDS, corpus, args.runs, args.warmup))
+            check_correct(commands, corpus)
+            all_results.append(run_bench(commands, corpus, args.runs, args.warmup))
         empty = ROOT / "fixtures" / "edge-empty.jsonl"
-        check_correct(empty)
-        startup = run_bench(COMMANDS, empty, args.runs, args.warmup)
+        check_correct(commands, empty)
+        startup = run_bench(commands, empty, args.runs, args.warmup)
     finally:
         large.unlink()
     section = report(all_results, startup)

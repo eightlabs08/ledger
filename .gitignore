@@ -1,0 +1,8 @@
+.superpowers/
+__pycache__/
+*.pyc
+node_modules/
+twin/dist/
+fixtures/session-20mb.jsonl
+*.wasm.map
+.DS_Store

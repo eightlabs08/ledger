@@ -117,3 +117,8 @@ test "streaming handles lines longer than a chunk and no trailing newline" {
         assert s.lines == 2
     }
 }
+
+test "the in-memory fold reads lines like the file reader" {
+    let data = std.bytes.of_str("{\"message\":{\"usage\":{\"input_tokens\":2}}}\n\nbroken\n{\"b\":1}")
+    assert report(summarize_bytes(data.view_of())) == "{\"lines\":2,\"totals\":{\"input_tokens\":2,\"output_tokens\":0,\"cache_read_input_tokens\":0,\"cache_creation_input_tokens\":0},\"by_model\":{},\"by_tool\":{},\"cost_usd\":0.0}\n"
+}

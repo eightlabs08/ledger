@@ -6,3 +6,5 @@ twin/dist/
 fixtures/session-20mb.jsonl
 *.wasm.map
 .DS_Store
+.claude/settings.local.json
+build/

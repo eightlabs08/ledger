@@ -1,0 +1,127 @@
+/// Summary contract v1: per-line aggregation. `tools/oracle.py` is the reference.
+namespace ledger
+
+/// Python's reader has no fixed depth limit; the default here (128) would skip lines it counts.
+const MAX_DEPTH: u64 = 100000
+
+@derive(Copy, std.Json)
+pub struct Tokens {
+    pub input_tokens: i64 = 0
+    pub output_tokens: i64 = 0
+    pub cache_read_input_tokens: i64 = 0
+    pub cache_creation_input_tokens: i64 = 0
+}
+
+@derive(Copy, std.Json)
+pub struct ModelCounts {
+    pub input_tokens: i64 = 0
+    pub output_tokens: i64 = 0
+    pub cache_read_input_tokens: i64 = 0
+    pub cache_creation_input_tokens: i64 = 0
+    pub messages: u64 = 0
+}
+
+@derive(std.Json)
+pub struct Summary {
+    pub lines: u64
+    pub totals: Tokens
+    pub by_model: Map<str, ModelCounts>
+    pub by_tool: Map<str, u64>
+    pub cost_usd: f64
+}
+
+pub fn Summary.new() -> Summary {
+    Summary { lines: 0, totals: Tokens {}, by_model: Map.new(), by_tool: Map.new(), cost_usd: 0.0 }
+}
+
+/// Fold one line (without its "\n") into `acc`. Lines that are not strict JSON are skipped.
+/// `doc` is scratch storage, reused between lines.
+pub fn add_line(mut acc: Summary, mut doc: std.json.Doc, line: [u8]) {
+    let options = std.json.ParseOptions { max_depth: MAX_DEPTH }
+    let parsed = try {
+        std.json.Doc.parse_bytes_into_with(mut doc, line, options)?
+        true
+    } catch {
+        std.json.Bad { .. } => false,
+    }
+    if !parsed {
+        return
+    }
+    acc.lines += 1
+    let .Some(message) = doc.root().get("message") else {
+        return
+    }
+    if message.get("content") is .Some(content) {
+        add_tools(mut acc, content)
+    }
+    add_usage(mut acc, message)
+}
+
+priv fn add_tools(mut acc: Summary, content: std.json.DocNode) {
+    if !content.is_array() {
+        return
+    }
+    let blocks = content.elems()
+    while blocks.next(content) is .Some(block) {
+        if is_tool_use(block) && block.get("name") is .Some(node) && node.as_str() is .Some(name) {
+            let seen = acc.by_tool.lookup(name) ?? 0
+            acc.by_tool.insert(name, seen + 1)
+        }
+    }
+}
+
+priv fn is_tool_use(block: std.json.DocNode) -> bool {
+    if block.get("type") is .Some(node) && node.as_str() is .Some(kind) {
+        kind == "tool_use"
+    } else {
+        false
+    }
+}
+
+priv fn add_usage(mut acc: Summary, message: std.json.DocNode) {
+    let .Some(usage) = message.get("usage") else {
+        return
+    }
+    if !usage.is_object() {
+        return
+    }
+    let counts = Tokens {
+        input_tokens: token(usage, "input_tokens"),
+        output_tokens: token(usage, "output_tokens"),
+        cache_read_input_tokens: token(usage, "cache_read_input_tokens"),
+        cache_creation_input_tokens: token(usage, "cache_creation_input_tokens"),
+    }
+    acc.totals = Tokens {
+        input_tokens: acc.totals.input_tokens + counts.input_tokens,
+        output_tokens: acc.totals.output_tokens + counts.output_tokens,
+        cache_read_input_tokens: acc.totals.cache_read_input_tokens + counts.cache_read_input_tokens,
+        cache_creation_input_tokens: acc.totals.cache_creation_input_tokens + counts.cache_creation_input_tokens,
+    }
+    if message.get("model") is .Some(node) && node.as_str() is .Some(model) {
+        let entry = acc.by_model.lookup(model) ?? ModelCounts {}
+        acc.by_model.insert(model, ModelCounts {
+            input_tokens: entry.input_tokens + counts.input_tokens,
+            output_tokens: entry.output_tokens + counts.output_tokens,
+            cache_read_input_tokens: entry.cache_read_input_tokens + counts.cache_read_input_tokens,
+            cache_creation_input_tokens: entry.cache_creation_input_tokens + counts.cache_creation_input_tokens,
+            messages: entry.messages + 1,
+        })
+    }
+}
+
+/// A usage field counts only when it is written as a JSON integer (no `.`, `e` or `E`).
+priv fn token(usage: std.json.DocNode, key: str) -> i64 {
+    let .Some(node) = usage.get(key) else {
+        return 0
+    }
+    if !node.is_number() {
+        return 0
+    }
+    let raw = node.raw_bytes()
+    for b in raw {
+        if b == '.' || b == 'e' || b == 'E' {
+            return 0
+        }
+    }
+    node.as_i64() ?? 0
+}

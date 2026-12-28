@@ -106,9 +106,8 @@ priv fn rate_of(entry: std.json.DocNode, key: str) -> f64 {
 }
 
 test "streaming handles lines longer than a chunk and no trailing newline" {
-    provide { std.sys.Host } {
-        let dir = std.r#test.TempDir.with_prefix("ledger")?
-        let path = dir.join("s.jsonl")
+    provide { std.sys.MemFs } {
+        let path = "s.jsonl"
         let pad = ""
         for _ in 0..5000 {
             pad.push("abcdefghijklmnopqrstuvwxyz")
@@ -116,6 +115,5 @@ test "streaming handles lines longer than a chunk and no trailing newline" {
         std.sys.write_text(path, "{\"a\":\"$pad\"}\n\nbroken\n{\"b\":1}")?
         let s = summarize(path)?
         assert s.lines == 2
-        dir.close()?
     }
 }

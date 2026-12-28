@@ -13,6 +13,21 @@ export BLOOD_CC=/usr/bin/clang   # only if the default compiler fails to link
 The summary JSON goes to stdout, errors to stderr. Exit status: 0 ok, 1 cannot read
 the file, 2 wrong usage. No wrapper script is involved: `./build/ledger` is the binary.
 
+## Node twin
+
+Same contract, same output. Needs Node 20+; `typescript` is its only dependency.
+
+```sh
+(cd twin && npm ci && npm run build)
+node twin/dist/analyze.mjs path/to/session.jsonl
+
+python3 -I compare.py                     # checks Blood and the twin
+python3 -m pytest tools/                  # needs both built
+/usr/bin/python3 -I tools/bench.py        # rewrites the comparison in BENCHMARKS.md
+```
+
+The twin loses precision above 2^53 on token values and totals.
+
 ## Test
 
 ```sh
@@ -29,6 +44,7 @@ python3 -I tools/hostile_check.py
 - `native/main.blood`: arguments, chunked file reading, output.
 - `native/summary.blood`: the contract v1 rules, one line at a time.
 - `native/pricing.blood`: rates copied from `tools/pricing.json`. A test fails if they differ.
+- `twin/analyze.ts`: the Node twin. It reads `tools/pricing.json` at run time.
 
 ## Why `std.json.Doc` rather than `std.json.Cursor`
 

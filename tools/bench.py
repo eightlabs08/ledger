@@ -32,7 +32,7 @@ BENCHMARKS = ROOT / "BENCHMARKS.md"
 COMMANDS = {"blood": [str(BINARY)], "node": ["node", str(BUNDLE)]}
 HEADING = "## Blood vs Node twin"
 # Task 2's captured build: from the acceptance test to its last commit.
-BUILD_RANGE = "8073ea7..efa172b"
+BUILD_RANGE = "cb340b5..05f9f29"
 LARGE_COPIES = 10
 
 
@@ -250,7 +250,7 @@ def report(all_results, startup):
         f"{metrics['twin_shim_loc']}-line type shim.",
         "- Dead end in the Blood build: `std.json.Cursor.field` returns the first of two "
         "duplicate keys, Python keeps the last. The session found this by probing "
-        "(commit da97ebb) and switched to `std.json.Doc.get`.",
+        "(commit 0f3d156) and switched to `std.json.Doc.get`.",
         "- The twin has its own trap: `JSON.parse` cannot tell `1.0` from `1`, so lines "
         "that may hold a non-integer are parsed a second time. It also splits on `\\n` "
         "itself because `readline` breaks on U+2028.",

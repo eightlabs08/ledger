@@ -5,7 +5,7 @@ namespace ledger
 const CHUNK: u64 = 65536
 
 /// Read `path` in chunks and fold it line by line. Holds at most one chunk plus one line of
-/// the file, and one small entry per distinct message.id.
+/// the file, and one small entry per distinct message.id and tool_use id.
 pub fn summarize(path: str) -> Summary needs { std.sys.Fs } fails { std.sys.IoError } {
     let fd: std.os.Fd = std.sys.Fs.open(path, std.sys.OpenHow.Read)?
     defer std.sys.Fs.close_quiet(move fd)

@@ -1,5 +1,5 @@
-/// Summary contract v3: usage counts once per message.id, everything else per line, and models
-/// without a rate are named.
+/// Summary contract v3: usage counts once per message.id, a tool call once per tool_use id,
+/// lines per line, and models without a rate are named.
 /// `tools/oracle.py` is the reference.
 namespace ledger
 
@@ -44,17 +44,20 @@ struct Counted {
     model: Option<u64>
 }
 
-/// The one thing kept per response: what its latest usage line added, so that a repeat can
-/// replace it. Grows with the number of distinct ids, not with the size of the file.
+/// What is kept between lines: what each response's latest usage line added, so that a repeat
+/// can replace it, and which tool_use ids were counted. Grows with the number of distinct ids,
+/// not with the size of the file.
 pub struct Ids {
     latest: Map<str, Counted>
     // Each model name is stored once, however many ids used it.
     models: Vec<str>
     model_index: Map<str, u64>
+    // tool_use ids already counted.
+    calls: Set<str>
 }
 
 pub fn Ids.new() -> Ids {
-    Ids { latest: Map.new(), models: [], model_index: Map.new() }
+    Ids { latest: Map.new(), models: [], model_index: Map.new(), calls: Set.new() }
 }
 
 /// Summarize a whole session held in memory.
@@ -124,18 +127,25 @@ pub fn add_line(mut acc: Summary, mut ids: Ids, mut doc: std.json.Doc, line: [u8
         return
     }
     if message.get("content") is .Some(content) {
-        add_tools(mut acc, content)
+        add_tools(mut acc, mut ids, content)
     }
     add_usage(mut acc, mut ids, message)
 }
 
-priv fn add_tools(mut acc: Summary, content: std.json.DocNode) {
+/// Count the calls in `content`. Some lines echo blocks written on other lines, so a string
+/// id counts once per file; a block without one counts every time.
+priv fn add_tools(mut acc: Summary, mut ids: Ids, content: std.json.DocNode) {
     if !content.is_array() {
         return
     }
     let blocks = content.elems()
     while blocks.next(content) is .Some(block) {
         if is_tool_use(block) && block.get("name") is .Some(node) && node.as_str() is .Some(name) {
+            if block.get("id") is .Some(id_node) && id_node.as_str() is .Some(id) {
+                if !ids.calls.insert(id.clone()) {
+                    continue
+                }
+            }
             let seen = acc.by_tool.lookup(name) ?? 0
             acc.by_tool.insert(name, seen + 1)
         }

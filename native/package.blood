@@ -3,4 +3,5 @@ Package {
     version: "0.1.0"
     entry: "ledger.main"
     ffi: Ffi { symbols: ["analyze_jsonl"] }
+    toolchain: "0.0.28"
 }

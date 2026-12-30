@@ -28,6 +28,7 @@ interface Accumulator {
   byModel: Map<string, ModelCounts>;
   byTool: Map<string, number>;
   latest: Map<string, Counted>; // by message.id
+  calls: Set<string>; // tool_use ids already counted
 }
 
 const NEWLINE = 0x0a;
@@ -85,12 +86,17 @@ function withoutFloats(text: string): unknown {
   return JSON.parse(out + text.slice(copied));
 }
 
+// Some lines echo blocks written on other lines, so a string id counts once per file.
+// A block without one counts every time.
 function addTools(acc: Accumulator, content: unknown): void {
   if (!Array.isArray(content)) return;
   for (const block of content) {
-    if (isObject(block) && block.type === "tool_use" && typeof block.name === "string") {
-      acc.byTool.set(block.name, (acc.byTool.get(block.name) ?? 0) + 1);
+    if (!isObject(block) || block.type !== "tool_use" || typeof block.name !== "string") continue;
+    if (typeof block.id === "string") {
+      if (acc.calls.has(block.id)) continue;
+      acc.calls.add(block.id);
     }
+    acc.byTool.set(block.name, (acc.byTool.get(block.name) ?? 0) + 1);
   }
 }
 
@@ -200,6 +206,7 @@ async function summarize(path: string) {
     byModel: new Map(),
     byTool: new Map(),
     latest: new Map(),
+    calls: new Set(),
   };
   await readLines(path, (line) => addLine(acc, line));
   return {

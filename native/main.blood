@@ -1,4 +1,4 @@
-/// `ledger SESSION.jsonl`: print the contract v2 summary as JSON on stdout.
+/// `ledger SESSION.jsonl`: print the contract v3 summary as JSON on stdout.
 namespace ledger
 
 /// Bytes asked of each read; the buffer only grows beyond this for a longer line.
@@ -30,6 +30,32 @@ pub fn summarize(path: str) -> Summary needs { std.sys.Fs } fails { std.sys.IoEr
     acc
 }
 
+/// Names come from the session file: control characters must not reach the terminal.
+priv fn printable(name: str) -> str {
+    let out = ""
+    for c in std.text.chars(name) {
+        let code: u32 = c
+        if code < 32 || (code >= 127 && code < 160) {
+            out.push("?")
+        } else {
+            std.text.push_char(mut out, c)
+        }
+    }
+    out
+}
+
+priv fn warn_unpriced(models: Vec<str>) needs { std.sys.Stdio } {
+    if models.is_empty() {
+        return
+    }
+    let names: Vec<str> = []
+    for model in models {
+        names.push(printable(model))
+    }
+    let list = std.text.join(names, ", ")
+    std.sys.Stdio.eprintln("ledger: warning: no rate for $list; cost_usd leaves them out")
+}
+
 pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
     let args = std.os.args()
     if args.len() != 1 {
@@ -37,7 +63,9 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
         return 2
     }
     try {
-        std.sys.Stdio.write_out(report(summarize(args[0])?))?
+        let summary = summarize(args[0])?
+        std.sys.Stdio.write_out(report(summary))?
+        warn_unpriced(summary.unpriced_models)
         0
     } catch {
         std.sys.IoError { kind } => {

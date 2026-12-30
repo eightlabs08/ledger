@@ -1,4 +1,5 @@
-/// Summary contract v2: usage counts once per message.id, everything else per line.
+/// Summary contract v3: usage counts once per message.id, everything else per line, and models
+/// without a rate are named.
 /// `tools/oracle.py` is the reference.
 namespace ledger
 
@@ -29,10 +30,11 @@ pub struct Summary {
     pub by_model: Map<str, ModelCounts>
     pub by_tool: Map<str, u64>
     pub cost_usd: f64
+    pub unpriced_models: Vec<str>
 }
 
 pub fn Summary.new() -> Summary {
-    Summary { lines: 0, totals: Tokens {}, by_model: Map.new(), by_tool: Map.new(), cost_usd: 0.0 }
+    Summary { lines: 0, totals: Tokens {}, by_model: Map.new(), by_tool: Map.new(), cost_usd: 0.0, unpriced_models: [] }
 }
 
 /// What one message.id currently adds to the summary. `model` indexes `Ids.models`.
@@ -94,6 +96,7 @@ pub fn finish(mut acc: Summary, mut ids: Ids, mut doc: std.json.Doc, tail: [u8])
         add_line(mut acc, mut ids, mut doc, tail)
     }
     acc.cost_usd = cost_usd(acc.by_model)
+    acc.unpriced_models = unpriced_models(acc.by_model)
 }
 
 /// The exact bytes both builds emit for a summary.

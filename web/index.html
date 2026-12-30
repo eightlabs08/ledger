@@ -26,7 +26,7 @@
 </label>
 <p id="status" role="status"></p>
 <div id="result" hidden></div>
-<p class="note">Cost is an estimate from list rates. A model without a listed rate counts as zero. Every line is added up, so a log that repeats a message counts it more than once.</p>
+<p class="note">Cost is an estimate from list rates. A model without a listed rate counts as zero. Lines that repeat a message ID count their usage once, using the last one.</p>
 
 <script type="module">
   import { analyze, loadLedger } from "./bridge.js";

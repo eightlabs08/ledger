@@ -37,7 +37,7 @@ Newer Claude Code versions also write `api-request-blob` lines that echo `tool_u
 - Priced models are `claude-opus-5-6`, `claude-opus-5-5`, `claude-opus-4-8`, `claude-sonnet-5-6`, `claude-sonnet-5-5`, `claude-haiku-4-5-20251001` and `claude-haiku-4-5`. Any other model with tokens is named in `unpriced_models`, and the native binary prints a warning to standard error. That includes Claude Haiku 5.5, whose rate depends on prompt length.
 - Cache writes use the 5 minute rate. One hour cache writes cost more, so they are under-estimated. Fast mode and US-only inference are not modelled either.
 - A message whose last line has no model counts in `totals` but costs nothing and has no name to list.
-- Keeping one entry per message id costs memory. Native peak memory on the 20 MB sample went from 2.0 MB to 3.7 MB. Keeping the `tool_use` ids took one later run to 4.4 MB.
+- Keeping one entry per message id costs memory. Native peak memory on the 20 MB sample went from 2.0 MB to 3.7 MB. Keeping the `tool_use` ids as well takes it to 4.7 MB (benchmark of 2026-12-31).
 
 ## Get it
 
@@ -126,34 +126,34 @@ With `BLOOD_WASM_LD` unset the script looks for an installed Android NDK. To use
 
 ## Benchmarks
 
-These are our own measurements from 2026-12-30 on one Apple M3 Max, on battery power, with synthetic input, after the move to Blood 0.0.28 and both fixes. Times are medians of 30 runs for the whole process (startup, reading, parsing and adding up), with the file already in the page cache. Every output was checked against the reference before timing. The times, memory, sizes and line counts in this section were measured before `tool_use` ids were counted once, and have not been measured again. The Node twin does the same job in TypeScript. MB means one million bytes, and the larger file is the smaller one repeated 10 times, so under the current rules every message id in its last nine copies is a repeat. [BENCHMARKS.md](BENCHMARKS.md) has the minimum and maximum times, the method and the first measurement from 2026-12-28.
+These are our own measurements from 2026-12-31 on one Apple M3 Max, on mains power, with synthetic input, after the move to Blood 0.0.28 and all three fixes. Times are medians of 30 runs for the whole process (startup, reading, parsing and adding up), with the file already in the page cache. Every output was checked against the reference before timing. The Node twin does the same job in TypeScript. MB means one million bytes, and the larger file is the smaller one repeated 10 times, so under the current rules every message id and tool_use id in its last nine copies is a repeat. [BENCHMARKS.md](BENCHMARKS.md) has the minimum and maximum times, the method and the first measurement from 2026-12-28.
 
 | Input | Build | Median time | Peak memory |
 |---|---|---|---|
-| 20 MB | Blood native | 48.1 ms | 3.7 MB |
-| 20 MB | Node v20.19.4 twin | 196.1 ms | 57.4 MB |
-| 20 MB | Node v24.22.3 twin | 173.4 ms | 71.0 MB |
-| 200 MB | Blood native | 432.6 ms | 3.7 MB |
-| 200 MB | Node v20.19.4 twin | 1396.1 ms | 93.4 MB |
-| 200 MB | Node v24.22.3 twin | 1211.6 ms | 136.8 MB |
+| 20 MB | Blood native | 46.8 ms | 4.7 MB |
+| 20 MB | Node v20.19.4 twin | 183.6 ms | 58.4 MB |
+| 20 MB | Node v24.22.3 twin | 168.9 ms | 71.9 MB |
+| 200 MB | Blood native | 427.2 ms | 4.7 MB |
+| 200 MB | Node v20.19.4 twin | 1340.9 ms | 94.5 MB |
+| 200 MB | Node v24.22.3 twin | 1171.0 ms | 138.2 MB |
 
 | Blood native compared with | 20 MB | 200 MB |
 |---|---|---|
-| Node v20.19.4 | 4.08x faster | 3.23x faster |
-| Node v24.22.3 | 3.61x faster | 2.80x faster |
+| Node v20.19.4 | 3.92x faster | 3.14x faster |
+| Node v24.22.3 | 3.61x faster | 2.74x faster |
 
-On 2026-12-28, on Blood 0.0.25 before the fixes, the same benchmark gave 45.3 ms and 2.0 MB for Blood on the 20 MB file, and 3.44x faster than Node v24.22.3. The two runs were on different days, both on battery, so small differences between them are not meaningful.
+On 2026-12-30, on battery and before the `by_tool` fix, the same benchmark gave 48.1 ms and 3.7 MB for Blood on the 20 MB file and the same 3.61x against Node v24.22.3; BENCHMARKS.md has both runs side by side. On 2026-12-28, on Blood 0.0.25 before any fix, it gave 45.3 ms and 2.0 MB, and 3.44x faster than Node v24.22.3. The runs were on different days with different code, so small differences between them are not meaningful.
 
 ### Where Blood loses
 
-- The shipped artifact is bigger, 450,931 bytes against 7,357 for the twin's script. The Node runtime that script needs is not counted.
-- It takes more code, 406 lines without tests against 249 for the twin (228 lines of TypeScript and a 21 line type shim).
+- The shipped artifact is bigger, 450,947 bytes against 7,677 for the twin's script. The Node runtime that script needs is not counted.
+- It takes more code, 416 lines without tests against 256 for the twin (235 lines of TypeScript and a 21 line type shim).
 
 The developer experience comparison is not like for like. The twin was written afterwards, with the reference, the Blood solution and its hard cases already in hand.
 
 ### WASM
 
-On the 20 MB file the WASM build took a median of 66.7 ms inside Node v20.19.4 and 60.0 ms inside Node v24.22.3 (2026-12-30, Blood 0.0.28). That timing covers the analysis only, with the module compiled and the file already read, so do not compare it with the table above. Timed as a whole process on 2026-12-28 (Blood 0.0.25) it took 117.6 ms on Node v20.19.4, against 44.9 ms for the native binary in the same run. WASM is slower than native and uses more memory, because it holds the whole file while native streams it. One headless Chrome 159 run of the 0.0.25 build showed 66 ms. Browser file size limits were not measured.
+On the 20 MB file the WASM build (281,949 bytes) took a median of 66.1 ms inside Node v20.19.4 and 62.9 ms inside Node v24.22.3 (2026-12-31, mains power, Blood 0.0.28). That timing covers the analysis only, with the module compiled and the file already read, so do not compare it with the table above. Timed as a whole process on 2026-12-28 (Blood 0.0.25) it took 117.6 ms on Node v20.19.4, against 44.9 ms for the native binary in the same run. WASM is slower than native and uses more memory, because it holds the whole file while native streams it. One headless Chrome 159 run of the 0.0.25 build showed 66 ms. Browser file size limits were not measured.
 
 ## How it was built
 
@@ -194,13 +194,19 @@ The target came first. A synthetic data generator, a Python reference and a fail
 | `ae6f52d` | Browser page names models it has no rate for |
 | `519f852` | Benchmark script cites the published commit IDs |
 | `849baab` | Benchmarks and build notes for 0.0.28 |
+| `add5006` | README for 0.0.28 and the second session's commits |
+| `acc96e9` | Third session, 2026-12-31. Failing tests for counting each `tool_use` id once, because newer logs echo tool calls on `api-request-blob` lines (red) |
+| `207aa40` | Blood analyzer counts each `tool_use` id once |
+| `f18f620` | Node twin does the same |
+| `3fb843b` | WASM rebuilt with the `by_tool` fix |
+| `73f77d9` | README and build notes for the `by_tool` fix |
+| `a3cc998` | The current contract renamed from v3 to v2, since no v2 was ever released |
 
 ## Where Ledger differs from the reference
 
 None of these occur in the synthetic files.
 
 - Message ids, or `tool_use` ids, that differ only in invalid UTF-16 surrogate escapes are merged into one id.
-
 - A token value outside the signed 64 bit range counts as zero.
 - Totals past that range stop the program with an overflow trap.
 - A lone UTF-16 surrogate escape in a model or tool name becomes a replacement character.

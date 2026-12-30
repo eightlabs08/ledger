@@ -1,6 +1,6 @@
 /**
  * Node twin of the Blood analyzer: `node analyze.mjs SESSION.jsonl` prints the
- * contract v2 summary as JSON. tools/oracle.py is the reference.
+ * contract v3 summary as JSON. tools/oracle.py is the reference.
  */
 import { isUtf8 } from "node:buffer";
 import { createReadStream, readFileSync } from "node:fs";
@@ -163,18 +163,34 @@ async function readLines(path: string, onLine: (line: Buffer) => void): Promise<
   if (pending.length > 0) onLine(Buffer.concat(pending));
 }
 
-function costUsd(byModel: Map<string, ModelCounts>): number {
+/** Code point order. The default sort compares UTF-16 units, which differs above U+FFFF. */
+function byCodePoint(a: string, b: string): number {
+  for (let i = 0; i < a.length && i < b.length; i++) {
+    const x = a.codePointAt(i) as number;
+    const y = b.codePointAt(i) as number;
+    if (x !== y) return x - y;
+    if (x > 0xffff) i++;
+  }
+  return a.length - b.length;
+}
+
+/** Cost of the priced models, and the names of those with tokens but no rate. */
+function price(byModel: Map<string, ModelCounts>) {
   const { models } = JSON.parse(readFileSync(PRICING, "utf8")) as {
     models: Record<string, Tokens>;
   };
   const rates = new Map(Object.entries(models));
   let microDollars = 0;
+  const unpriced: string[] = [];
   for (const [model, counts] of byModel) {
     const rate = rates.get(model);
-    if (!rate) continue;
-    for (const field of FIELDS) microDollars += counts[field] * rate[field];
+    if (rate) {
+      for (const field of FIELDS) microDollars += counts[field] * rate[field];
+    } else if (FIELDS.some((field) => counts[field] !== 0)) {
+      unpriced.push(model);
+    }
   }
-  return microDollars / 1_000_000;
+  return { cost_usd: microDollars / 1_000_000, unpriced_models: unpriced.sort(byCodePoint) };
 }
 
 async function summarize(path: string) {
@@ -191,7 +207,7 @@ async function summarize(path: string) {
     totals: acc.totals,
     by_model: Object.fromEntries(acc.byModel),
     by_tool: Object.fromEntries(acc.byTool),
-    cost_usd: costUsd(acc.byModel),
+    ...price(acc.byModel),
   };
 }
 

@@ -97,6 +97,7 @@ None of these occur in the synthetic fixtures.
 - A lone UTF-16 surrogate escape (`"\ud800"`) in a model or tool name becomes U+FFFD.
 - Integers over 4300 digits: Python skips the line, this counts it.
 - Nesting deeper than 100000 skips the line.
-- Model and tool names, and since contract v2 message ids, are keys in Blood's unseeded `Map`,
-  so a file crafted to collide hashes could make a run slow.
-- Message ids that differ only in invalid UTF-16 surrogate escapes are merged into one id.
+- Model and tool names, message ids (since contract v2) and `tool_use` ids are keys in Blood's
+  unseeded `Map` or `Set`, so a file crafted to collide hashes could make a run slow.
+- Message ids, or `tool_use` ids, that differ only in invalid UTF-16 surrogate escapes are
+  merged into one id.

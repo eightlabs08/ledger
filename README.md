@@ -19,22 +19,25 @@ Contract v3 is one JSON object. `tools/oracle.py` is the reference and every bui
 | `lines` | Count of valid lines |
 | `totals` | `input_tokens`, `output_tokens`, `cache_read_input_tokens`, `cache_creation_input_tokens` |
 | `by_model` | The same four counts for each model, plus `messages` (distinct messages, not lines) |
-| `by_tool` | Number of `tool_use` calls for each tool name |
+| `by_tool` | Number of tool calls for each tool name, one per `tool_use` id |
 | `cost_usd` | Estimated cost in US dollars |
 | `unpriced_models` | Sorted names of models that have tokens but no rate, so their cost is missing from `cost_usd` |
 
 A line counts when it is not blank, is valid UTF-8 and is strict JSON. Anything else is skipped.
 
-Claude Code writes one line per content block and repeats the response's `message.usage` on each of them. Ledger counts usage once per `message.id`; if the repeats of one id ever differ, the last line wins. A usage line with no `message.id` counts on its own. `lines` and `by_tool` stay per line.
+Claude Code writes one line per content block and repeats the response's `message.usage` on each of them. Ledger counts usage once per `message.id`; if the repeats of one id ever differ, the last line wins. A usage line with no `message.id` counts on its own. `lines` stays per line.
+
+Newer Claude Code versions also write `api-request-blob` lines that echo `tool_use` blocks already written on another line, with the same id. Ledger counts each `tool_use` id once per file, whatever the line type, so an echo adds nothing and a call is still counted if only an echo holds it. A block with no string id counts every time.
 
 ### Known limits
 
 - Until 2026-12-30 every line was added up, so real logs were overcounted. On Ledger's own 12 build logs, 402 lines carried usage but only 161 message ids were distinct, and output tokens came to 551,594 instead of 210,176. Contract v2 fixed this.
+- Until 2026-12-31 an echoed `tool_use` block was counted again. On one real session log `by_tool` came to 113 calls instead of 61.
 - Rates are list prices per million tokens, taken from the [official pricing page](https://platform.claude.com/docs/en/about-claude/pricing) on 2026-12-30. They are stored in `tools/pricing.json`.
 - Priced models are `claude-opus-5-6`, `claude-opus-5-5`, `claude-opus-4-8`, `claude-sonnet-5-6`, `claude-sonnet-5-5`, `claude-haiku-4-5-20251001` and `claude-haiku-4-5`. Any other model with tokens is named in `unpriced_models`, and the native binary prints a warning to standard error. That includes Claude Haiku 5.5, whose rate depends on prompt length.
 - Cache writes use the 5 minute rate. One hour cache writes cost more, so they are under-estimated. Fast mode and US-only inference are not modelled either.
 - A message whose last line has no model counts in `totals` but costs nothing and has no name to list.
-- Keeping one entry per message id costs memory. Native peak memory on the 20 MB sample went from 2.0 MB to 3.7 MB.
+- Keeping one entry per message id costs memory. Native peak memory on the 20 MB sample went from 2.0 MB to 3.7 MB. Keeping the `tool_use` ids took one later run to 4.4 MB.
 
 ## Get it
 
@@ -123,7 +126,7 @@ With `BLOOD_WASM_LD` unset the script looks for an installed Android NDK. To use
 
 ## Benchmarks
 
-These are our own measurements from 2026-12-30 on one Apple M3 Max, on battery power, with synthetic input, after the move to Blood 0.0.28 and both fixes. Times are medians of 30 runs for the whole process (startup, reading, parsing and adding up), with the file already in the page cache. Every output was checked against the reference before timing. The Node twin does the same job in TypeScript. MB means one million bytes, and the larger file is the smaller one repeated 10 times, so under the current rules every message id in its last nine copies is a repeat. [BENCHMARKS.md](BENCHMARKS.md) has the minimum and maximum times, the method and the first measurement from 2026-12-28.
+These are our own measurements from 2026-12-30 on one Apple M3 Max, on battery power, with synthetic input, after the move to Blood 0.0.28 and both fixes. Times are medians of 30 runs for the whole process (startup, reading, parsing and adding up), with the file already in the page cache. Every output was checked against the reference before timing. The times, memory, sizes and line counts in this section were measured before `tool_use` ids were counted once, and have not been measured again. The Node twin does the same job in TypeScript. MB means one million bytes, and the larger file is the smaller one repeated 10 times, so under the current rules every message id in its last nine copies is a repeat. [BENCHMARKS.md](BENCHMARKS.md) has the minimum and maximum times, the method and the first measurement from 2026-12-28.
 
 | Input | Build | Median time | Peak memory |
 |---|---|---|---|
@@ -194,7 +197,7 @@ The target came first. A synthetic data generator, a Python reference and a fail
 
 None of these occur in the synthetic files.
 
-- Message ids that differ only in invalid UTF-16 surrogate escapes are merged into one id.
+- Message ids, or `tool_use` ids, that differ only in invalid UTF-16 surrogate escapes are merged into one id.
 
 - A token value outside the signed 64 bit range counts as zero.
 - Totals past that range stop the program with an overflow trap.

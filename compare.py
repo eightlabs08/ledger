@@ -39,6 +39,8 @@ FIXTURES = [
     ROOT / "fixtures" / "edge-dup-no-model.jsonl",
     ROOT / "fixtures" / "edge-dup-no-id.jsonl",
     ROOT / "fixtures" / "edge-unpriced.jsonl",
+    ROOT / "fixtures" / "edge-tool-echo.jsonl",
+    ROOT / "fixtures" / "edge-tool-id.jsonl",
 ]
 
 COST_TOL = 1e-6

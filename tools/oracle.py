@@ -12,7 +12,12 @@ and repeats the response's message.usage on each, so a later usage line with the
 same id replaces the earlier one: the last line wins, for usage and model. If that
 line has no string model, the id counts in totals only. A usage line without a
 string message.id counts on its own. by_model.messages counts messages, not lines.
-lines and by_tool stay per line, since each line holds a different content block.
+lines stays per line.
+
+by_tool counts calls, not blocks. Newer Claude Code versions echo tool_use blocks on
+"api-request-blob" lines, before or after the line that first held them. So each
+string tool_use id counts once per file, whatever the line type, under the name of
+its first block that has a string name. A block without a string id counts every time.
 
 unpriced_models lists, sorted by code point, every model in by_model that has a
 non-zero token count and no rate: its tokens are missing from cost_usd. It is
@@ -64,6 +69,7 @@ def summarize(path, pricing):
     by_model = {}
     by_tool = {}
     latest = {}  # message.id -> (counts, model) from its last usage line
+    calls = set()  # tool_use ids already counted
 
     def add(counts, model):
         for field in TOKEN_FIELDS:
@@ -74,7 +80,7 @@ def summarize(path, pricing):
                 entry[field] += counts[field]
             entry["messages"] += 1
 
-    # The accumulators are updated in place. Memory grows with the number of ids only.
+    # The accumulators are updated in place. Memory grows with the number of message and tool ids only.
     for record in _records(path):
         lines += 1
         message = record.get("message") if isinstance(record, dict) else None
@@ -85,8 +91,14 @@ def summarize(path, pricing):
         for block in content if isinstance(content, list) else ():
             if isinstance(block, dict) and block.get("type") == "tool_use":
                 name = block.get("name")
-                if isinstance(name, str):
-                    by_tool[name] = by_tool.get(name, 0) + 1
+                if not isinstance(name, str):
+                    continue
+                call_id = block.get("id")
+                if isinstance(call_id, str):
+                    if call_id in calls:
+                        continue
+                    calls.add(call_id)
+                by_tool[name] = by_tool.get(name, 0) + 1
 
         usage = message.get("usage")
         if not isinstance(usage, dict):

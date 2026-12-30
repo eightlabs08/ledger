@@ -27,6 +27,12 @@ CASES = {
             (b"msg_a", b"claude-sonnet-5-6", b"9"), (b"__proto__", b"claude-opus-5-6", b"1"),
             (b"", b"claude-opus-5-6", b"2"), (b"m\\u0073g_a", b"claude-opus-5-6", b"4.0"),
             (b"__proto__", b"claude-opus-5-6", b"3"), (b"", b"claude-opus-5-6", b"5"))),
+    # The second line echoes the first; "__proto__" and "" are ids like any other.
+    "repeated_tool_ids": b"\n".join(
+        b'{"type":"%s","message":{"content":[{"type":"tool_use","name":"a","id":"__proto__"},'
+        b'{"type":"tool_use","name":"b","id":""},{"type":"tool_use","name":"c","id":"t\\u0031"},'
+        b'{"type":"tool_use","name":"c","id":"t1"},{"type":"tool_use","name":"d","id":1.0},'
+        b'{"type":"tool_use","name":"e"}]}}' % kind for kind in (b"assistant", b"api-request-blob")),
     # UTF-16 order would put U+1F600 before U+FF21; code point order does not.
     "unpriced_names_sort_by_code_point": "\n".join(
         '{"message":{"model":"%s","usage":{"input_tokens":1}}}' % m

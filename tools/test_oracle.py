@@ -3,6 +3,7 @@
 Run: python3 -m pytest tools/test_oracle.py -v
 All data here is synthetic.
 """
+import itertools
 import json
 from pathlib import Path
 
@@ -37,10 +38,13 @@ def tokens(inp, out, read, create, **extra):
             "cache_creation_input_tokens": create, **extra}
 
 
+TOOL_IDS = itertools.count()  # each call has its own id, as in a real log
+
+
 def assistant(model, usage, *tools):
     content = [{"type": "text", "text": 'not a call: {"type":"tool_use","name":"Fake"}'}]
-    content += [{"type": "tool_use", "id": f"t{i}", "name": n, "input": {}}
-                for i, n in enumerate(tools)]
+    content += [{"type": "tool_use", "id": f"t{next(TOOL_IDS)}", "name": n, "input": {}}
+                for n in tools]
     return json.dumps({"type": "assistant",
                        "message": {"model": model, "content": content, "usage": usage}})
 
@@ -199,6 +203,47 @@ def test_compare_reports_a_wrong_or_missing_unpriced_list():
     missing = {k: v for k, v in expected.items() if k != "unpriced_models"}
     for actual in (missing, {**expected, "unpriced_models": []}):
         assert compare_loader.compare.diff(expected, actual)
+
+
+def calls(*blocks, kind="assistant"):
+    """A line of the given type whose content is one tool_use block per (name, id)."""
+    return json.dumps({"type": kind, "message": {"content": [
+        {"type": "tool_use", "name": name, **({} if tool_id is None else {"id": tool_id})}
+        for name, tool_id in blocks]}})
+
+
+@pytest.mark.parametrize("echo_first", [False, True])
+def test_an_echoed_tool_use_counts_once_whichever_line_comes_first(tmp_path, echo_first):
+    lines = [calls(("Read", "a"), ("Bash", "b")),
+             calls(("Read", "a"), ("Bash", "b"), kind="api-request-blob")]
+    result = oracle.summarize(write(tmp_path, lines[::-1] if echo_first else lines), PRICING)
+    assert result["by_tool"] == {"Read": 1, "Bash": 1}
+    assert result["lines"] == 2
+
+
+@pytest.mark.parametrize("tool_id", [None, 7, ["a"]])
+def test_a_tool_use_without_a_string_id_counts_every_time(tmp_path, tool_id):
+    line = calls(("Read", tool_id))
+    result = oracle.summarize(write(tmp_path, [line, line]), PRICING)
+    assert result["by_tool"] == {"Read": 2}
+
+
+def test_the_first_named_block_of_an_id_names_the_call(tmp_path):
+    result = oracle.summarize(write(tmp_path, [
+        calls((3, "a")), calls(("Read", "a")), calls(("Edit", "a")),
+    ]), PRICING)
+    assert result["by_tool"] == {"Read": 1}
+
+
+@pytest.mark.parametrize("name, by_tool, lines", [
+    ("echo", {"Bash": 1, "Grep": 1, "Read": 2, "Write": 1}, 10),
+    ("id", {"Agent": 1, "Bash": 2, "Edit": 1, "Glob": 1, "Grep": 1, "Monitor": 1,
+            "Read": 2, "Task": 1, "WebFetch": 1, "Write": 1}, 18),
+])
+def test_tool_fixtures_have_hand_computed_answers(name, by_tool, lines):
+    result = oracle.summarize(FIXTURES / f"edge-tool-{name}.jsonl", PRICING)
+    assert result["by_tool"] == by_tool
+    assert result["lines"] == lines
 
 
 def test_shipped_pricing_is_cited_and_matches_pinned_rates():

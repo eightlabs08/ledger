@@ -27,6 +27,7 @@ cases = {
  "repeated_ids": b"\n".join([r(b'"msg_a"', b"claude-sonnet-5-6", b"9"), r(b'""', b"a", b"2"), r(b'"m\\u0073g_a"', b"claude-opus-5-6", b"4.0"), r(b'""', b"b", b"5"), r(b"1", b"b", b"1"), r(b"1", b"b", b"1")]),
  "dup_id_key": b'{"message":{"id":"x","id":"y","usage":{"input_tokens":1}}}\n{"message":{"id":"y","usage":{"input_tokens":2}}}',
  "many_ids": b"\n".join(r(b'"msg_%d"' % (i % 5000), b"claude-opus-5-6" if i % 3 else b"claude-sonnet-5-6", b"%d" % i) for i in range(20000)),
+ "repeated_tool_ids": b"\n".join(json.dumps({"type": k, "message": {"content": [{"type": "tool_use", "name": "n%d" % (i % 7), "id": "toolu_%d" % (i % 5000)}, {"type": "tool_use", "name": "bare", "id": i}, {"type": "tool_use", "name": "nul", "id": "a\x00"}, {"type": "tool_use", "name": "nul", "id": "a"}]}}).encode() for k in ("assistant", "api-request-blob") for i in range(6000)),
  "unpriced_order": b"\n".join(m(x) for x in ["\U0001F600", "\uFF21", "ab", "a", "B", "a\x00", ""]),
  "bigint_tok": u % b"99999999999999999999",
  "lone_surrogate_model": b'{"message":{"model":"\\ud800","usage":{}}}',

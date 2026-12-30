@@ -35,6 +35,28 @@ def _block(message_id, model, usage, tool=None):
     return _line({"type": "assistant", "message": message}) + "\n"
 
 
+def _call(name=None, tool_id=None, kind="tool_use"):
+    """A content block. A None name or id is left out."""
+    block = {"type": kind, "input": {}}
+    if name is not None:
+        block["name"] = name
+    if tool_id is not None:
+        block["id"] = tool_id
+    return block
+
+
+def _with_content(kind, content, message_id=None, usage=None):
+    message = {"role": "assistant", "content": content}
+    if message_id is not None:
+        message.update(id=message_id, model="claude-opus-5-6", usage=usage)
+    return _line({"type": kind, "message": message}) + "\n"
+
+
+def _blob(*content):
+    """A line newer Claude Code versions write: it echoes blocks of the request, without usage."""
+    return _with_content("api-request-blob", list(content))
+
+
 def _usage(i, o, cr, cc):
     return {"input_tokens": i, "output_tokens": o,
             "cache_read_input_tokens": cr, "cache_creation_input_tokens": cc}
@@ -145,6 +167,51 @@ def main():
         _block("u7", "retired-model", _usage(5, 5, 5, 5)),
         _block("u7", "claude-opus-5-6", _usage(5, 5, 5, 5)),
         _block("u8", "claude-haiku-5-5", _usage(10, 10, 0, 0)),
+    ])
+
+    # 12. api-request-blob lines echo tool_use blocks, with the same id. toolu_early is
+    #     echoed before its assistant line, toolu_read twice, and toolu_only appears on
+    #     blob lines alone. Each id is one call: Bash 1, Grep 1, Read 2, Write 1.
+    read, bash = _call("Read", "toolu_read"), _call("Bash", "toolu_bash")
+    early, only = _call("Write", "toolu_early"), _call("Grep", "toolu_only")
+    write("edge-tool-echo.jsonl", [
+        _blob(early),
+        _with_content("assistant", [_call(kind="text")], "msg_a", one),
+        _with_content("assistant", [read], "msg_a", one),
+        _with_content("assistant", [bash], "msg_a", one),
+        _blob({"type": "text", "text": "ok"}, read, bash),
+        _with_content("assistant", [early], "msg_b", two),
+        _blob(read, early),
+        _with_content("assistant", [_call("Read", "toolu_read_2")], "msg_b", two),
+        _blob(only),
+        _blob(only),
+    ])
+
+    # 13. Which blocks are the same call. No string id: every block counts (Read 2,
+    #     Bash 2). One id, one call: "" (Edit), twice in one line (Grep), written with an
+    #     escape (Glob), after a block with no name (Write) or a text block (Agent). The
+    #     first named block gives the name (Task, not Skill). Tool ids are not message
+    #     ids (WebFetch). Any line type may echo (Monitor).
+    twice = _call("Grep", "toolu_twice")
+    write("edge-tool-id.jsonl", [
+        _with_content("assistant", [_call("Read")]),
+        _with_content("assistant", [_call("Read")]),
+        _with_content("assistant", [_call("Bash", 7)]),
+        _with_content("assistant", [_call("Bash", 7)]),
+        _with_content("assistant", [_call("Edit", "")]),
+        _blob(_call("Edit", "")),
+        _with_content("assistant", [twice, twice]),
+        _with_content("assistant", [_call("Glob", "toolu_A")]),
+        _blob(_call("Glob", "toolu_A")).replace("toolu_A", "toolu_\\u0041"),
+        _with_content("assistant", [_call(tool_id="toolu_late_name")]),
+        _with_content("assistant", [_call("Write", "toolu_late_name")]),
+        _with_content("assistant", [_call(tool_id="toolu_text", kind="text")]),
+        _with_content("assistant", [_call("Agent", "toolu_text")]),
+        _with_content("assistant", [_call("Task", "toolu_renamed")]),
+        _blob(_call("Skill", "toolu_renamed")),
+        _with_content("assistant", [_call("WebFetch", "msg_a")], "msg_a", one),
+        _with_content("assistant", [_call("Monitor", "toolu_future")]),
+        _with_content("some-later-line-type", [_call("Monitor", "toolu_future")]),
     ])
 
     for p in sorted(FIX.glob("edge-*.jsonl")):

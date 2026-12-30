@@ -1,14 +1,16 @@
-/// `ledger SESSION.jsonl`: print the contract v1 summary as JSON on stdout.
+/// `ledger SESSION.jsonl`: print the contract v2 summary as JSON on stdout.
 namespace ledger
 
 /// Bytes asked of each read; the buffer only grows beyond this for a longer line.
 const CHUNK: u64 = 65536
 
-/// Read `path` in chunks and fold it line by line, holding at most one chunk plus one line.
+/// Read `path` in chunks and fold it line by line. Holds at most one chunk plus one line of
+/// the file, and one small entry per distinct message.id.
 pub fn summarize(path: str) -> Summary needs { std.sys.Fs } fails { std.sys.IoError } {
     let fd: std.os.Fd = std.sys.Fs.open(path, std.sys.OpenHow.Read)?
     defer std.sys.Fs.close_quiet(move fd)
     let acc = Summary.new()
+    let ids = Ids.new()
     let doc = std.json.Doc.new()
     let buf = std.bytes.Bytes.with_capacity(CHUNK * 2)
     let offset: u64 = 0
@@ -20,11 +22,11 @@ pub fn summarize(path: str) -> Summary needs { std.sys.Fs } fails { std.sys.IoEr
             break
         }
         offset += got
-        let used = take_lines(mut acc, mut doc, buf.view_of(), scanned)
+        let used = take_lines(mut acc, mut ids, mut doc, buf.view_of(), scanned)
         buf.consume(used)
         scanned = buf.len()
     }
-    finish(mut acc, mut doc, buf.view_of())
+    finish(mut acc, mut ids, mut doc, buf.view_of())
     acc
 }
 

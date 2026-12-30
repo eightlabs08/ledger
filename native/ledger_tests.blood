@@ -2,9 +2,10 @@ namespace ledger
 
 priv fn check_feed(lines: Vec<str>) -> Summary {
     let acc = Summary.new()
+    let ids = Ids.new()
     let doc = std.json.Doc.new()
     for line in lines {
-        add_line(mut acc, mut doc, line)
+        add_line(mut acc, mut ids, mut doc, line)
     }
     acc
 }

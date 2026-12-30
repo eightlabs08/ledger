@@ -1,4 +1,5 @@
-/// Summary contract v1: per-line aggregation. `tools/oracle.py` is the reference.
+/// Summary contract v2: usage counts once per message.id, everything else per line.
+/// `tools/oracle.py` is the reference.
 namespace ledger
 
 /// Python's reader has no fixed depth limit; the default here (128) would skip lines it counts.
@@ -34,18 +35,45 @@ pub fn Summary.new() -> Summary {
     Summary { lines: 0, totals: Tokens {}, by_model: Map.new(), by_tool: Map.new(), cost_usd: 0.0 }
 }
 
+/// What one message.id currently adds to the summary. `model` indexes `Ids.models`.
+@derive(Copy)
+struct Counted {
+    counts: Tokens
+    model: Option<u64>
+}
+
+/// The one thing kept per response: what its latest usage line added, so that a repeat can
+/// replace it. Grows with the number of distinct ids, not with the size of the file.
+pub struct Ids {
+    latest: Map<str, Counted>
+    // Each model name is stored once, however many ids used it.
+    models: Vec<str>
+    model_index: Map<str, u64>
+}
+
+pub fn Ids.new() -> Ids {
+    Ids { latest: Map.new(), models: [], model_index: Map.new() }
+}
+
 /// Summarize a whole session held in memory.
 pub fn summarize_bytes(data: [u8]) -> Summary {
     let acc = Summary.new()
+    let ids = Ids.new()
     let doc = std.json.Doc.new()
-    let used = take_lines(mut acc, mut doc, data, 0)
-    finish(mut acc, mut doc, data[used..data.len()])
+    let used = take_lines(mut acc, mut ids, mut doc, data, 0)
+    finish(mut acc, mut ids, mut doc, data[used..data.len()])
     acc
 }
 
 /// Fold every complete line in `data` and return how many bytes they used.
 /// The first `scanned` bytes are already known to hold no "\n".
-pub fn take_lines(mut acc: Summary, mut doc: std.json.Doc, data: [u8], scanned: u64) -> u64 {
+pub fn take_lines(
+    mut acc: Summary,
+    mut ids: Ids,
+    mut doc: std.json.Doc,
+    data: [u8],
+    scanned: u64,
+) -> u64 {
     let start: u64 = 0
     let from = scanned
     loop {
@@ -53,7 +81,7 @@ pub fn take_lines(mut acc: Summary, mut doc: std.json.Doc, data: [u8], scanned: 
         if end == data.len() {
             break
         }
-        add_line(mut acc, mut doc, data[start..end])
+        add_line(mut acc, mut ids, mut doc, data[start..end])
         start = end + 1
         from = start
     }
@@ -61,9 +89,9 @@ pub fn take_lines(mut acc: Summary, mut doc: std.json.Doc, data: [u8], scanned: 
 }
 
 /// Fold the unterminated last line, if any, and price the totals.
-pub fn finish(mut acc: Summary, mut doc: std.json.Doc, tail: [u8]) {
+pub fn finish(mut acc: Summary, mut ids: Ids, mut doc: std.json.Doc, tail: [u8]) {
     if !tail.is_empty() {
-        add_line(mut acc, mut doc, tail)
+        add_line(mut acc, mut ids, mut doc, tail)
     }
     acc.cost_usd = cost_usd(acc.by_model)
 }
@@ -77,7 +105,7 @@ pub fn report(acc: Summary) -> str {
 
 /// Fold one line (without its "\n") into `acc`. Lines that are not strict JSON are skipped.
 /// `doc` is scratch storage, reused between lines.
-pub fn add_line(mut acc: Summary, mut doc: std.json.Doc, line: [u8]) {
+pub fn add_line(mut acc: Summary, mut ids: Ids, mut doc: std.json.Doc, line: [u8]) {
     let options = std.json.ParseOptions { max_depth: MAX_DEPTH }
     let parsed = try {
         std.json.Doc.parse_bytes_into_with(mut doc, line, options)?
@@ -95,7 +123,7 @@ pub fn add_line(mut acc: Summary, mut doc: std.json.Doc, line: [u8]) {
     if message.get("content") is .Some(content) {
         add_tools(mut acc, content)
     }
-    add_usage(mut acc, message)
+    add_usage(mut acc, mut ids, message)
 }
 
 priv fn add_tools(mut acc: Summary, content: std.json.DocNode) {
@@ -119,7 +147,7 @@ priv fn is_tool_use(block: std.json.DocNode) -> bool {
     }
 }
 
-priv fn add_usage(mut acc: Summary, message: std.json.DocNode) {
+priv fn add_usage(mut acc: Summary, mut ids: Ids, message: std.json.DocNode) {
     let .Some(usage) = message.get("usage") else {
         return
     }
@@ -132,21 +160,89 @@ priv fn add_usage(mut acc: Summary, message: std.json.DocNode) {
         cache_read_input_tokens: token(usage, "cache_read_input_tokens"),
         cache_creation_input_tokens: token(usage, "cache_creation_input_tokens"),
     }
-    acc.totals = Tokens {
-        input_tokens: acc.totals.input_tokens + counts.input_tokens,
-        output_tokens: acc.totals.output_tokens + counts.output_tokens,
-        cache_read_input_tokens: acc.totals.cache_read_input_tokens + counts.cache_read_input_tokens,
-        cache_creation_input_tokens: acc.totals.cache_creation_input_tokens + counts.cache_creation_input_tokens,
+    let model: Option<str> = if message.get("model") is .Some(node) { node.as_str() } else { .None }
+    let id: Option<str> = if message.get("id") is .Some(node) { node.as_str() } else { .None }
+    let .Some(key) = id else {
+        add_counts(mut acc, counts, model)
+        return
     }
-    if message.get("model") is .Some(node) && node.as_str() is .Some(model) {
-        let entry = acc.by_model.lookup(model) ?? ModelCounts {}
-        acc.by_model.insert(model, ModelCounts {
-            input_tokens: entry.input_tokens + counts.input_tokens,
-            output_tokens: entry.output_tokens + counts.output_tokens,
-            cache_read_input_tokens: entry.cache_read_input_tokens + counts.cache_read_input_tokens,
-            cache_creation_input_tokens: entry.cache_creation_input_tokens + counts.cache_creation_input_tokens,
-            messages: entry.messages + 1,
-        })
+    // A repeat of an id replaces what its earlier line added: the last line wins.
+    if ids.latest.lookup(key) is .Some(old) {
+        let old_model: Option<str> = if old.model is .Some(i) { .Some(ids.models[i].clone()) } else { .None }
+        remove_counts(mut acc, old.counts, old_model)
+    }
+    let index: Option<u64> = if model is .Some(name) { .Some(intern(mut ids, name)) } else { .None }
+    ids.latest.insert(key, Counted { counts: counts, model: index })
+    add_counts(mut acc, counts, model)
+}
+
+priv fn intern(mut ids: Ids, name: str) -> u64 {
+    if ids.model_index.lookup(name) is .Some(i) {
+        return i
+    }
+    let i = ids.models.len()
+    ids.models.push(name.clone())
+    ids.model_index.insert(name.clone(), i)
+    i
+}
+
+priv fn add_counts(mut acc: Summary, counts: Tokens, model: Option<str>) {
+    acc.totals = plus(acc.totals, counts)
+    let .Some(name) = model else {
+        return
+    }
+    let entry = acc.by_model.lookup(name) ?? ModelCounts {}
+    acc.by_model.insert(name.clone(), with_tokens(plus(tokens_of(entry), counts), entry.messages + 1))
+}
+
+/// Undo an earlier `add_counts`. A model left with no message is no longer listed.
+priv fn remove_counts(mut acc: Summary, counts: Tokens, model: Option<str>) {
+    acc.totals = minus(acc.totals, counts)
+    let .Some(name) = model else {
+        return
+    }
+    let entry = acc.by_model.lookup(name) ?? ModelCounts {}
+    if entry.messages == 1 {
+        let _ = acc.by_model.shift_remove(name.clone())
+        return
+    }
+    acc.by_model.insert(name.clone(), with_tokens(minus(tokens_of(entry), counts), entry.messages - 1))
+}
+
+priv fn plus(a: Tokens, b: Tokens) -> Tokens {
+    Tokens {
+        input_tokens: a.input_tokens + b.input_tokens,
+        output_tokens: a.output_tokens + b.output_tokens,
+        cache_read_input_tokens: a.cache_read_input_tokens + b.cache_read_input_tokens,
+        cache_creation_input_tokens: a.cache_creation_input_tokens + b.cache_creation_input_tokens,
+    }
+}
+
+priv fn minus(a: Tokens, b: Tokens) -> Tokens {
+    Tokens {
+        input_tokens: a.input_tokens - b.input_tokens,
+        output_tokens: a.output_tokens - b.output_tokens,
+        cache_read_input_tokens: a.cache_read_input_tokens - b.cache_read_input_tokens,
+        cache_creation_input_tokens: a.cache_creation_input_tokens - b.cache_creation_input_tokens,
+    }
+}
+
+priv fn tokens_of(m: ModelCounts) -> Tokens {
+    Tokens {
+        input_tokens: m.input_tokens,
+        output_tokens: m.output_tokens,
+        cache_read_input_tokens: m.cache_read_input_tokens,
+        cache_creation_input_tokens: m.cache_creation_input_tokens,
+    }
+}
+
+priv fn with_tokens(t: Tokens, messages: u64) -> ModelCounts {
+    ModelCounts {
+        input_tokens: t.input_tokens,
+        output_tokens: t.output_tokens,
+        cache_read_input_tokens: t.cache_read_input_tokens,
+        cache_creation_input_tokens: t.cache_creation_input_tokens,
+        messages: messages,
     }
 }
 

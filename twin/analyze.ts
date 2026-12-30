@@ -1,6 +1,6 @@
 /**
  * Node twin of the Blood analyzer: `node analyze.mjs SESSION.jsonl` prints the
- * contract v1 summary as JSON. tools/oracle.py is the reference.
+ * contract v2 summary as JSON. tools/oracle.py is the reference.
  */
 import { isUtf8 } from "node:buffer";
 import { createReadStream, readFileSync } from "node:fs";
@@ -16,11 +16,18 @@ type Tokens = Record<(typeof FIELDS)[number], number>;
 type ModelCounts = Tokens & { messages: number };
 type Json = Record<string, unknown>;
 
+/** What one message.id currently adds to the summary. */
+interface Counted {
+  counts: Tokens;
+  model: string | undefined;
+}
+
 interface Accumulator {
   lines: number;
   totals: Tokens;
   byModel: Map<string, ModelCounts>;
   byTool: Map<string, number>;
+  latest: Map<string, Counted>; // by message.id
 }
 
 const NEWLINE = 0x0a;
@@ -87,24 +94,34 @@ function addTools(acc: Accumulator, content: unknown): void {
   }
 }
 
+/** Add (sign 1) or take back (sign -1) one contribution. */
+function apply(acc: Accumulator, { counts, model }: Counted, sign: 1 | -1): void {
+  for (const field of FIELDS) acc.totals[field] += sign * counts[field];
+  if (model === undefined) return;
+  const entry = acc.byModel.get(model) ?? { ...zeroTokens(), messages: 0 };
+  for (const field of FIELDS) entry[field] += sign * counts[field];
+  entry.messages += sign;
+  // A model left with no message is no longer listed.
+  if (entry.messages === 0) acc.byModel.delete(model);
+  else acc.byModel.set(model, entry);
+}
+
 // The accumulator is updated in place: this is the hot loop.
 function addUsage(acc: Accumulator, message: Json, usage: Json): void {
-  const model = message.model;
-  let entry: ModelCounts | undefined;
-  if (typeof model === "string") {
-    entry = acc.byModel.get(model);
-    if (!entry) {
-      entry = { ...zeroTokens(), messages: 0 };
-      acc.byModel.set(model, entry);
-    }
-    entry.messages += 1;
-  }
+  const counts = zeroTokens();
   for (const field of FIELDS) {
     const value = usage[field];
-    const count = Number.isInteger(value) ? (value as number) : 0;
-    acc.totals[field] += count;
-    if (entry) entry[field] += count;
+    if (Number.isInteger(value)) counts[field] = value as number;
   }
+  const model = typeof message.model === "string" ? message.model : undefined;
+  const current: Counted = { counts, model };
+  if (typeof message.id === "string") {
+    // A repeat of an id replaces what its earlier line added: the last line wins.
+    const earlier = acc.latest.get(message.id);
+    if (earlier) apply(acc, earlier, -1);
+    acc.latest.set(message.id, current);
+  }
+  apply(acc, current, 1);
 }
 
 /** Fold one line (without its "\n"). Lines that are not strict UTF-8 JSON are skipped. */
@@ -166,6 +183,7 @@ async function summarize(path: string) {
     totals: zeroTokens(),
     byModel: new Map(),
     byTool: new Map(),
+    latest: new Map(),
   };
   await readLines(path, (line) => addLine(acc, line));
   return {

@@ -147,27 +147,27 @@ On the 20 MB file the WASM build took a median of 61.7 ms inside Node v20.19.4 a
 
 ## How it was built
 
-The git history is kept whole, dead ends included. Read it with `git log --reverse`.
+The git history is kept whole, dead ends included. Read it with `git log --reverse`. The author name on every commit was set to Eight Labs once before publishing, which changed the commit IDs; the content and order of the commits did not change.
 
 The target came first. A synthetic data generator, a Python reference and a failing acceptance test were written before any Blood code, and Claude Code then built the analyzer against them.
 
 | Commit | What happened |
 |---|---|
-| `94b476a` | Synthetic session generator and the contract v1 reference |
-| `8073ea7` | Acceptance test and edge files, failing because no binary existed yet |
-| `64beeec` | Blood project scaffolded with `blood new` |
-| `da97ebb` | Dead end found. `std.json` `Cursor` returns the first of two duplicate keys, the reference keeps the last |
-| `62935cc` | Probe shows `std.json.Doc` keeps the last key, so the build switched to it |
-| `8e03f40` | Nesting depth probe, the default cap of 128 raised to 100000 |
-| `f50e6ec` | Failing Blood tests for the contract rules |
-| `65e6b90` | Blood analyzer passes all six acceptance files |
-| `1e1da58` | Hostile input comparison with the reference, and clearer file errors |
-| `42965e4` | Node twin |
-| `eb80574` | First benchmark against the twin |
-| `8b57004` | Fix for the twin, which crashed on very long lines holding decimal numbers |
-| `556980d` | Benchmark redone to name both Node versions and state where Blood loses |
-| `8cd8bbc` | Failing WASM test |
-| `77903e0` | WASM build and browser page |
+| `771aab8` | Synthetic session generator and the contract v1 reference |
+| `cb340b5` | Acceptance test and edge files, failing because no binary existed yet |
+| `a40c4f7` | Blood project scaffolded with `blood new` |
+| `0f3d156` | Dead end found. `std.json` `Cursor` returns the first of two duplicate keys, the reference keeps the last |
+| `4cbd23f` | Probe shows `std.json.Doc` keeps the last key, so the build switched to it |
+| `501da42` | Nesting depth probe, the default cap of 128 raised to 100000 |
+| `80dccba` | Failing Blood tests for the contract rules |
+| `9ba53e7` | Blood analyzer passes all six acceptance files |
+| `621bc66` | Hostile input comparison with the reference, and clearer file errors |
+| `43a1778` | Node twin |
+| `1ac898f` | First benchmark against the twin |
+| `1fb262d` | Fix for the twin, which crashed on very long lines holding decimal numbers |
+| `017e352` | Benchmark redone to name both Node versions and state where Blood loses |
+| `8fccc09` | Failing WASM test |
+| `7465373` | WASM build and browser page |
 
 ## Where Ledger differs from the reference
 

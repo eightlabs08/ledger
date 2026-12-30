@@ -14,6 +14,10 @@ line has no string model, the id counts in totals only. A usage line without a
 string message.id counts on its own. by_model.messages counts messages, not lines.
 lines and by_tool stay per line, since each line holds a different content block.
 
+unpriced_models lists, sorted by code point, every model in by_model that has a
+non-zero token count and no rate: its tokens are missing from cost_usd. It is
+always present, and empty when every such model is priced.
+
 Usage: python3 -I tools/oracle.py SESSION.jsonl [pricing.json]
 """
 import json
@@ -97,8 +101,11 @@ def summarize(path, pricing):
     for counts, model in latest.values():
         add(counts, model)
 
+    unpriced = sorted(
+        model for model, counts in by_model.items()
+        if model not in pricing["models"] and any(counts[field] for field in TOKEN_FIELDS))
     return {"lines": lines, "totals": totals, "by_model": by_model, "by_tool": by_tool,
-            "cost_usd": _cost(by_model, pricing["models"])}
+            "cost_usd": _cost(by_model, pricing["models"]), "unpriced_models": unpriced}
 
 
 def main(argv):

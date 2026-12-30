@@ -38,6 +38,7 @@ FIXTURES = [
     ROOT / "fixtures" / "edge-dup-interleaved.jsonl",
     ROOT / "fixtures" / "edge-dup-no-model.jsonl",
     ROOT / "fixtures" / "edge-dup-no-id.jsonl",
+    ROOT / "fixtures" / "edge-unpriced.jsonl",
 ]
 
 COST_TOL = 1e-6
@@ -71,7 +72,7 @@ def diff(expected, actual):
     exp_cost = exp.pop("cost_usd", None)
     act_cost = act.pop("cost_usd", None)
     if exp != act:
-        for key in ("lines", "totals", "by_model", "by_tool"):
+        for key in ("lines", "totals", "by_model", "by_tool", "unpriced_models"):
             if exp.get(key) != act.get(key):
                 problems.append(f"  {key}: expected {exp.get(key)!r} got {act.get(key)!r}")
         extra = set(act) - set(exp)

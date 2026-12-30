@@ -27,6 +27,10 @@ CASES = {
             (b"msg_a", b"claude-sonnet-5-6", b"9"), (b"__proto__", b"claude-opus-5-6", b"1"),
             (b"", b"claude-opus-5-6", b"2"), (b"m\\u0073g_a", b"claude-opus-5-6", b"4.0"),
             (b"__proto__", b"claude-opus-5-6", b"3"), (b"", b"claude-opus-5-6", b"5"))),
+    # UTF-16 order would put U+1F600 before U+FF21; code point order does not.
+    "unpriced_names_sort_by_code_point": "\n".join(
+        '{"message":{"model":"%s","usage":{"input_tokens":1}}}' % m
+        for m in ("\U0001F600", "\uFF21", "ab", "a", "B")).encode(),
     "object_prototype_names": b'{"message":{"model":"__proto__","usage":{"input_tokens":1},'
                               b'"content":[{"type":"tool_use","name":"constructor"}]}}\n'
                               b'{"message":{"model":"toString","usage":{"input_tokens":1}}}',

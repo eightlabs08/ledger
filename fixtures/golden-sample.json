@@ -40,6 +40,7 @@
     "mcp__docs__search": 4
   },
   "cost_usd": 0.6936199500000001,
+  "unpriced_models": ["local-qwen"],
   "lines": 26,
   "totals": {
     "cache_creation_input_tokens": 76532,

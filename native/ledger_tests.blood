@@ -98,7 +98,7 @@ test "rate table matches tools/pricing.json" {
             assert rate_of(entry, "cache_creation_input_tokens") == r.cache_write
             seen += 1
         }
-        assert seen == 4
+        assert seen == 7
     }
 }
 
@@ -121,7 +121,7 @@ test "streaming handles lines longer than a chunk and no trailing newline" {
 
 test "the in-memory fold reads lines like the file reader" {
     let data = std.bytes.of_str("{\"message\":{\"usage\":{\"input_tokens\":2}}}\n\nbroken\n{\"b\":1}")
-    assert report(summarize_bytes(data.view_of())) == "{\"lines\":2,\"totals\":{\"input_tokens\":2,\"output_tokens\":0,\"cache_read_input_tokens\":0,\"cache_creation_input_tokens\":0},\"by_model\":{},\"by_tool\":{},\"cost_usd\":0.0}\n"
+    assert report(summarize_bytes(data.view_of())) == "{\"lines\":2,\"totals\":{\"input_tokens\":2,\"output_tokens\":0,\"cache_read_input_tokens\":0,\"cache_creation_input_tokens\":0},\"by_model\":{},\"by_tool\":{},\"cost_usd\":0.0,\"unpriced_models\":[]}\n"
 }
 
 priv fn usage_line(id: str, model: str, input: i64) -> str {
@@ -153,4 +153,10 @@ test "a last line without a model leaves the id in totals only" {
     ])
     assert s.totals.input_tokens == 5
     assert s.by_model.len() == 0
+}
+
+test "unpriced models with tokens are listed in order" {
+    let data = std.bytes.of_str("{\"message\":{\"model\":\"zeta\",\"usage\":{\"input_tokens\":1}}}\n{\"message\":{\"model\":\"idle\",\"usage\":{}}}\n{\"message\":{\"model\":\"claude-opus-4-8\",\"usage\":{\"input_tokens\":1}}}\n{\"message\":{\"model\":\"alpha\",\"usage\":{\"output_tokens\":1}}}")
+    let out = report(summarize_bytes(data.view_of()))
+    assert out.contains("\"unpriced_models\":[\"alpha\",\"zeta\"]")
 }

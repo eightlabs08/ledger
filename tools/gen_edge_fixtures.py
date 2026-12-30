@@ -132,6 +132,21 @@ def main():
         _block("msg_a", opus, one),
     ])
 
+    # 11. Priced and unpriced models. unpriced_models must hold claude-haiku-5-5,
+    #     mystery-model and zeta-model, sorted. "<synthetic>" has no tokens, and
+    #     "retired-model" loses its only message to a later line, so neither is listed.
+    write("edge-unpriced.jsonl", [
+        _block("u1", "zeta-model", _usage(1, 2, 3, 4)),
+        _block("u2", "claude-opus-4-8", _usage(1000, 1000, 1000, 1000)),
+        _block("u3", "claude-opus-5-5", _usage(1000, 1000, 1000, 1000)),
+        _block("u4", "claude-sonnet-5-5", _usage(1000, 1000, 1000, 1000)),
+        _block("u5", "mystery-model", _usage(0, 0, 9, 0)),
+        _block("u6", "<synthetic>", _usage(0, 0, 0, 0)),
+        _block("u7", "retired-model", _usage(5, 5, 5, 5)),
+        _block("u7", "claude-opus-5-6", _usage(5, 5, 5, 5)),
+        _block("u8", "claude-haiku-5-5", _usage(10, 10, 0, 0)),
+    ])
+
     for p in sorted(FIX.glob("edge-*.jsonl")):
         print(f"{p.name}: {p.stat().st_size} bytes")
 

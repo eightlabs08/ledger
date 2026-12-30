@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pytest
 
+import compare_loader
 import gen_sessions
 import oracle
 
@@ -20,6 +21,12 @@ PRICING = {
         "claude-opus-5-6": {"input_tokens": 4.0, "output_tokens": 20.0,
                             "cache_read_input_tokens": 0.20, "cache_creation_input_tokens": 5.0},
         "claude-sonnet-5-6": {"input_tokens": 2.0, "output_tokens": 10.0,
+                              "cache_read_input_tokens": 0.10, "cache_creation_input_tokens": 2.5},
+        "claude-opus-5-5": {"input_tokens": 4.0, "output_tokens": 20.0,
+                            "cache_read_input_tokens": 0.20, "cache_creation_input_tokens": 5.0},
+        "claude-opus-4-8": {"input_tokens": 5.0, "output_tokens": 25.0,
+                            "cache_read_input_tokens": 0.50, "cache_creation_input_tokens": 6.25},
+        "claude-sonnet-5-5": {"input_tokens": 2.0, "output_tokens": 10.0,
                               "cache_read_input_tokens": 0.10, "cache_creation_input_tokens": 2.5},
     }
 }
@@ -72,6 +79,7 @@ def test_hand_built_session_matches_contract_exactly(tmp_path):
             "claude-sonnet-5-6": tokens(300, 50, 1000, 0, messages=1),
         },
         "by_tool": {"Read": 2, "Bash": 1, "Edit": 1},
+        "unpriced_models": [],
     }
 
 
@@ -81,12 +89,13 @@ def test_unknown_model_is_listed_but_costs_nothing(tmp_path):
     assert result["by_model"] == {"local-qwen": tokens(7, 8, 9, 10, messages=1)}
     assert result["totals"] == tokens(7, 8, 9, 10)
     assert result["cost_usd"] == 0
+    assert result["unpriced_models"] == ["local-qwen"]
 
 
 def test_empty_file(tmp_path):
     result = oracle.summarize(write(tmp_path, []), PRICING)
     assert result == {"lines": 0, "totals": tokens(0, 0, 0, 0), "by_model": {},
-                      "by_tool": {}, "cost_usd": 0}
+                      "by_tool": {}, "cost_usd": 0, "unpriced_models": []}
 
 
 def test_odd_but_parseable_and_unparseable_lines(tmp_path):
@@ -173,6 +182,23 @@ def test_duplicate_fixtures_have_hand_computed_answers(name, totals, messages):
     result = oracle.summarize(FIXTURES / f"edge-dup-{name}.jsonl", PRICING)
     assert result["totals"] == tokens(*totals)
     assert {m: c["messages"] for m, c in result["by_model"].items()} == messages
+
+
+def test_unpriced_models_are_sorted_and_need_tokens():
+    result = oracle.summarize(FIXTURES / "edge-unpriced.jsonl", PRICING)
+    assert result["unpriced_models"] == ["claude-haiku-5-5", "mystery-model", "zeta-model"]
+    assert "<synthetic>" in result["by_model"]
+    assert "retired-model" not in result["by_model"]
+    # micro-dollars per 1000 of each kind: opus 4.8 36750, opus 5.5 29200,
+    # sonnet 5.5 14600; plus 5 of each kind of opus 5.6, 146.
+    assert result["cost_usd"] == pytest.approx(0.080696, abs=1e-6)
+
+
+def test_compare_reports_a_wrong_or_missing_unpriced_list():
+    expected = oracle.summarize(FIXTURES / "edge-unpriced.jsonl", PRICING)
+    missing = {k: v for k, v in expected.items() if k != "unpriced_models"}
+    for actual in (missing, {**expected, "unpriced_models": []}):
+        assert compare_loader.compare.diff(expected, actual)
 
 
 def test_shipped_pricing_is_cited_and_matches_pinned_rates():

@@ -1,6 +1,6 @@
 """Acceptance test for the Blood 'ledger' analyzer and its Node twin.
 
-Runs the built Blood binary and then the Node twin on the 20 MB fixture and five edge fixtures and asserts
+Runs the built Blood binary and then the Node twin on the 20 MB fixture and the edge fixtures and asserts
 its stdout JSON equals the reference oracle (tools/oracle.py) on the same file:
 every integer field exactly, cost_usd within 1e-6.
 
@@ -33,6 +33,11 @@ FIXTURES = [
     ROOT / "fixtures" / "edge-no-usage.jsonl",
     ROOT / "fixtures" / "edge-unknown-model.jsonl",
     ROOT / "fixtures" / "edge-multi-tooluse.jsonl",
+    ROOT / "fixtures" / "edge-dup-identical.jsonl",
+    ROOT / "fixtures" / "edge-dup-differs.jsonl",
+    ROOT / "fixtures" / "edge-dup-interleaved.jsonl",
+    ROOT / "fixtures" / "edge-dup-no-model.jsonl",
+    ROOT / "fixtures" / "edge-dup-no-id.jsonl",
 ]
 
 COST_TOL = 1e-6

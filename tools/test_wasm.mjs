@@ -15,7 +15,8 @@ import { analyze, loadLedger } from "../web/bridge.js";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const FIXTURES = ["session-20mb", "edge-empty", "edge-all-malformed", "edge-no-usage",
-  "edge-unknown-model", "edge-multi-tooluse"];
+  "edge-unknown-model", "edge-multi-tooluse", "edge-dup-identical", "edge-dup-differs",
+  "edge-dup-interleaved", "edge-dup-no-model", "edge-dup-no-id"];
 const RUNS = 30;
 const COST_TOL = 1e-6;
 

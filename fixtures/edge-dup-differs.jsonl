@@ -1,0 +1,4 @@
+{"message": {"content": [{"text": "ok", "type": "text"}], "id": "msg_a", "model": "claude-sonnet-5-6", "usage": {"cache_creation_input_tokens": 9000, "cache_read_input_tokens": 9000, "input_tokens": 9000, "output_tokens": 9000}}, "type": "assistant"}
+{"message": {"content": [{"text": "ok", "type": "text"}], "id": "msg_a", "model": "claude-opus-5-6", "usage": {"cache_creation_input_tokens": 40, "cache_read_input_tokens": 30, "input_tokens": 10, "output_tokens": 20}}, "type": "assistant"}
+{"message": {"content": [{"text": "ok", "type": "text"}], "id": "msg_b", "model": "claude-opus-5-6", "usage": {"cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "input_tokens": 1, "output_tokens": 500}}, "type": "assistant"}
+{"message": {"content": [{"text": "ok", "type": "text"}], "id": "msg_b", "model": "claude-opus-5-6", "usage": {"cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "input_tokens": 1, "output_tokens": 7}}, "type": "assistant"}

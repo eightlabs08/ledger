@@ -13,6 +13,7 @@ import oracle
 from importlib import util
 spec = util.spec_from_file_location("compare", root / "compare.py"); cmp = util.module_from_spec(spec); spec.loader.exec_module(cmp)
 u = b'{"message":{"model":"claude-opus-5-6","usage":{"input_tokens":%s}}}'
+def r(i, model, n): return b'{"message":{"id":%s,"model":"%s","usage":{"input_tokens":%s}}}' % (i, model, n)
 def m(model): return json.dumps({"message":{"model":model,"usage":{"input_tokens":1},"content":[{"type":"tool_use","name":model}]}}).encode()
 cases = {
  "bom": b"\xef\xbb\xbf{}\n{}", "crlf": b"{}\r\n\r\n{}\r\n", "bad_utf8": b'{"a":"\x80"}\n{}', "formfeed": b"\x0c\n\x0b{}\n{}\x0c\n{}",
@@ -23,6 +24,9 @@ cases = {
  "dup": b'{"message":{"usage":{"input_tokens":1}},"message":{"model":"z","usage":{"input_tokens":2}}}',
  "cr_only": b"{}\r{}", "no_trailing": b"{}\n{}", "only_newlines": b"\n\n\n",
  "huge_line": b'{"a":"' + b"x" * 3_000_000 + b'"}\n' + u % b"1",
+ "repeated_ids": b"\n".join([r(b'"msg_a"', b"claude-sonnet-5-6", b"9"), r(b'""', b"a", b"2"), r(b'"m\\u0073g_a"', b"claude-opus-5-6", b"4.0"), r(b'""', b"b", b"5"), r(b"1", b"b", b"1"), r(b"1", b"b", b"1")]),
+ "dup_id_key": b'{"message":{"id":"x","id":"y","usage":{"input_tokens":1}}}\n{"message":{"id":"y","usage":{"input_tokens":2}}}',
+ "many_ids": b"\n".join(r(b'"msg_%d"' % (i % 5000), b"claude-opus-5-6" if i % 3 else b"claude-sonnet-5-6", b"%d" % i) for i in range(20000)),
  "bigint_tok": u % b"99999999999999999999",
  "lone_surrogate_model": b'{"message":{"model":"\\ud800","usage":{}}}',
 }

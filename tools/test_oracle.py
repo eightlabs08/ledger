@@ -1,4 +1,4 @@
-"""Pins summary contract v1. Every later implementation must match oracle.py numerically.
+"""Pins summary contract v2. Every later implementation must match oracle.py numerically.
 
 Run: python3 -m pytest tools/test_oracle.py -v
 All data here is synthetic.
@@ -103,6 +103,76 @@ def test_odd_but_parseable_and_unparseable_lines(tmp_path):
     assert result["lines"] == 4
     assert result["totals"] == tokens(5, 0, 0, 0)  # usage without a model still totals
     assert result["by_model"] == {}
+
+
+def response(message_id, model, usage, *tools):
+    record = json.loads(assistant(model, usage, *tools))
+    record["message"]["id"] = message_id
+    if model is None:
+        del record["message"]["model"]
+    return json.dumps(record)
+
+
+def test_repeated_message_id_counts_usage_once_but_lines_and_tools_each_time(tmp_path):
+    usage = tokens(1000, 200, 5000, 400)
+    result = oracle.summarize(write(tmp_path, [
+        response("a", "claude-opus-5-6", usage),
+        response("a", "claude-opus-5-6", usage, "Read"),
+        response("a", "claude-opus-5-6", usage, "Read"),
+    ]), PRICING)
+    assert result["lines"] == 3
+    assert result["by_tool"] == {"Read": 2}
+    assert result["totals"] == usage
+    assert result["by_model"] == {"claude-opus-5-6": {**usage, "messages": 1}}
+    assert result["cost_usd"] == pytest.approx(0.011, abs=1e-6)
+
+
+def test_last_line_of_an_id_wins_for_usage_and_model(tmp_path):
+    result = oracle.summarize(write(tmp_path, [
+        response("a", "claude-sonnet-5-6", tokens(9, 9, 9, 9)),
+        response("b", "claude-opus-5-6", tokens(1, 1, 1, 1)),
+        response("a", "claude-opus-5-6", tokens(2, 3, 4, 5)),
+    ]), PRICING)
+    assert result["totals"] == tokens(3, 4, 5, 6)
+    assert result["by_model"] == {"claude-opus-5-6": tokens(3, 4, 5, 6, messages=2)}
+
+
+def test_a_last_line_without_a_model_leaves_the_id_in_totals_only(tmp_path):
+    result = oracle.summarize(write(tmp_path, [
+        response("a", "claude-opus-5-6", tokens(1, 2, 3, 4)),
+        response("a", None, tokens(1, 2, 3, 4)),
+    ]), PRICING)
+    assert result["totals"] == tokens(1, 2, 3, 4)
+    assert result["by_model"] == {}
+    assert result["cost_usd"] == 0
+
+
+def test_a_repeat_without_usage_does_not_replace_anything(tmp_path):
+    result = oracle.summarize(write(tmp_path, [
+        response("a", "claude-opus-5-6", tokens(1, 2, 3, 4)),
+        json.dumps({"message": {"id": "a", "model": "claude-sonnet-5-6"}}),
+    ]), PRICING)
+    assert result["by_model"] == {"claude-opus-5-6": tokens(1, 2, 3, 4, messages=1)}
+
+
+@pytest.mark.parametrize("message_id", [None, 7, ["a"]])
+def test_without_a_string_id_every_line_counts(tmp_path, message_id):
+    line = response(message_id, "claude-opus-5-6", tokens(1, 2, 3, 4))
+    result = oracle.summarize(write(tmp_path, [line, line]), PRICING)
+    assert result["by_model"] == {"claude-opus-5-6": tokens(2, 4, 6, 8, messages=2)}
+
+
+@pytest.mark.parametrize("name, totals, messages", [
+    ("identical", (1000, 200, 5000, 400), {"claude-opus-5-6": 1}),
+    ("differs", (11, 27, 30, 40), {"claude-opus-5-6": 2}),
+    ("interleaved", (1300, 250, 6000, 400), {"claude-opus-5-6": 1, "claude-sonnet-5-6": 1}),
+    ("no-model", (1300, 250, 6000, 400), {"claude-sonnet-5-6": 1}),
+    ("no-id", (5000, 1000, 25000, 2000), {"claude-opus-5-6": 5}),
+])
+def test_duplicate_fixtures_have_hand_computed_answers(name, totals, messages):
+    result = oracle.summarize(FIXTURES / f"edge-dup-{name}.jsonl", PRICING)
+    assert result["totals"] == tokens(*totals)
+    assert {m: c["messages"] for m, c in result["by_model"].items()} == messages
 
 
 def test_shipped_pricing_is_cited_and_matches_pinned_rates():

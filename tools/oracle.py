@@ -1,4 +1,4 @@
-"""Reference implementation of summary contract v1.
+"""Reference implementation of summary contract v2.
 
 Every other analyzer (Blood, Node/TS, WASM) must match this output: all integers
 exactly, cost_usd within 1e-6. Rates come from pricing.json, which records the
@@ -6,6 +6,13 @@ official pricing page it was taken from and the access date.
 
 Line rules: lines are split on "\n" only. A line counts when it is not blank, is
 valid UTF-8 and is strict JSON (no NaN or Infinity). Anything else is skipped.
+
+Usage counts once per message.id. Claude Code writes one line per content block
+and repeats the response's message.usage on each, so a later usage line with the
+same id replaces the earlier one: the last line wins, for usage and model. If that
+line has no string model, the id counts in totals only. A usage line without a
+string message.id counts on its own. by_model.messages counts messages, not lines.
+lines and by_tool stay per line, since each line holds a different content block.
 
 Usage: python3 -I tools/oracle.py SESSION.jsonl [pricing.json]
 """
@@ -47,13 +54,23 @@ def _cost(by_model, rates_by_model):
 
 
 def summarize(path, pricing):
-    """Return the contract v1 dict for the .jsonl session at path."""
+    """Return the contract v2 dict for the .jsonl session at path."""
     lines = 0
     totals = dict.fromkeys(TOKEN_FIELDS, 0)
     by_model = {}
     by_tool = {}
+    latest = {}  # message.id -> (counts, model) from its last usage line
 
-    # The accumulators are local and updated in place so memory stays flat.
+    def add(counts, model):
+        for field in TOKEN_FIELDS:
+            totals[field] += counts[field]
+        if isinstance(model, str):
+            entry = by_model.setdefault(model, {**dict.fromkeys(TOKEN_FIELDS, 0), "messages": 0})
+            for field in TOKEN_FIELDS:
+                entry[field] += counts[field]
+            entry["messages"] += 1
+
+    # The accumulators are updated in place. Memory grows with the number of ids only.
     for record in _records(path):
         lines += 1
         message = record.get("message") if isinstance(record, dict) else None
@@ -71,15 +88,14 @@ def summarize(path, pricing):
         if not isinstance(usage, dict):
             continue
         counts = {field: _count(usage.get(field)) for field in TOKEN_FIELDS}
-        for field in TOKEN_FIELDS:
-            totals[field] += counts[field]
+        message_id = message.get("id")
+        if isinstance(message_id, str):
+            latest[message_id] = (counts, message.get("model"))
+        else:
+            add(counts, message.get("model"))
 
-        model = message.get("model")
-        if isinstance(model, str):
-            entry = by_model.setdefault(model, {**dict.fromkeys(TOKEN_FIELDS, 0), "messages": 0})
-            for field in TOKEN_FIELDS:
-                entry[field] += counts[field]
-            entry["messages"] += 1
+    for counts, model in latest.values():
+        add(counts, model)
 
     return {"lines": lines, "totals": totals, "by_model": by_model, "by_tool": by_tool,
             "cost_usd": _cost(by_model, pricing["models"])}

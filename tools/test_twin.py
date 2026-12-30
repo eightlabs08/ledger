@@ -22,6 +22,11 @@ CASES = {
     "not_strict_json": b'{"a":NaN}\n{"a":-Infinity}\n{}\x0c\n\x0c\n007',
     "duplicate_keys": b'{"message":{"usage":{"input_tokens":1}},'
                       b'"message":{"model":"z","usage":{"input_tokens":2}}}',
+    "repeated_ids": b"\n".join(
+        b'{"message":{"id":"%s","model":"%s","usage":{"input_tokens":%s}}}' % v for v in (
+            (b"msg_a", b"claude-sonnet-5-6", b"9"), (b"__proto__", b"claude-opus-5-6", b"1"),
+            (b"", b"claude-opus-5-6", b"2"), (b"m\\u0073g_a", b"claude-opus-5-6", b"4.0"),
+            (b"__proto__", b"claude-opus-5-6", b"3"), (b"", b"claude-opus-5-6", b"5"))),
     "object_prototype_names": b'{"message":{"model":"__proto__","usage":{"input_tokens":1},'
                               b'"content":[{"type":"tool_use","name":"constructor"}]}}\n'
                               b'{"message":{"model":"toString","usage":{"input_tokens":1}}}',

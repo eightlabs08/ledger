@@ -122,3 +122,34 @@ test "the in-memory fold reads lines like the file reader" {
     let data = std.bytes.of_str("{\"message\":{\"usage\":{\"input_tokens\":2}}}\n\nbroken\n{\"b\":1}")
     assert report(summarize_bytes(data.view_of())) == "{\"lines\":2,\"totals\":{\"input_tokens\":2,\"output_tokens\":0,\"cache_read_input_tokens\":0,\"cache_creation_input_tokens\":0},\"by_model\":{},\"by_tool\":{},\"cost_usd\":0.0}\n"
 }
+
+priv fn usage_line(id: str, model: str, input: i64) -> str {
+    "{\"message\":{\"id\":\"$id\",\"model\":\"$model\",\"usage\":{\"input_tokens\":$input}}}"
+}
+
+test "a repeated message id counts usage once" {
+    let s = check_feed([usage_line("a", "m", 5), usage_line("a", "m", 5), usage_line("a", "m", 5)])
+    assert s.lines == 3
+    assert s.totals.input_tokens == 5
+    let entry = s.by_model.lookup("m") ?? ModelCounts {}
+    assert entry.input_tokens == 5
+    assert entry.messages == 1
+}
+
+test "the last line of an id wins and an emptied model is dropped" {
+    let s = check_feed([usage_line("a", "old", 9), usage_line("b", "m", 1), usage_line("a", "m", 2)])
+    assert s.totals.input_tokens == 3
+    assert !s.by_model.contains("old")
+    let entry = s.by_model.lookup("m") ?? ModelCounts {}
+    assert entry.input_tokens == 3
+    assert entry.messages == 2
+}
+
+test "a last line without a model leaves the id in totals only" {
+    let s = check_feed([
+        usage_line("a", "m", 5),
+        "{\"message\":{\"id\":\"a\",\"usage\":{\"input_tokens\":5}}}",
+    ])
+    assert s.totals.input_tokens == 5
+    assert s.by_model.len() == 0
+}

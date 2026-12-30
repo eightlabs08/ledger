@@ -2,8 +2,10 @@
 
 ## What changed on 2026-12-30
 
+Commits from 2026-12-30 call the intermediate steps of contract v2 "v2" and "v3"; the measurements of that day predate its `by_tool` fix (2026-12-31).
+
 - Blood 0.0.28 (pinned in `native/package.blood`), up from 0.0.25. Nothing broke on the upgrade.
-- Contract v3. Usage now counts once per `message.id`, and models with no rate are listed in
+- Contract v2. Usage now counts once per `message.id`, and models with no rate are listed in
   `unpriced_models`. Keeping one entry per id costs memory: the native build's peak went from
   2.0 MB to 3.7 MB on the 20 MB fixture (about 12,000 ids). A one-off check in the fix session
   measured 269 MB for 1 million lines that all have different ids.
@@ -103,7 +105,7 @@ On all twelve fixtures its output is byte-identical to the native binary's and m
 
 `fixtures/session-20mb.jsonl`, 20,972,156 bytes, 30 runs, in-process (`node tools/test_wasm.mjs`).
 
-| Runtime | 2026-12-30 median (min, max), Blood 0.0.28, contract v3 | 2026-12-28 median, Blood 0.0.25, contract v1 | Wasm linear memory (now) |
+| Runtime | 2026-12-30 median (min, max), Blood 0.0.28, contract v2 | 2026-12-28 median, Blood 0.0.25, contract v1 | Wasm linear memory (now) |
 |---|---|---|---|
 | Node v20.19.4 (V8) | 66.7 ms (63.9, 72.9) | 61.7 ms | 25.5 MB |
 | Node v24.22.3 (V8) | 60.0 ms (58.4, 62.6) | 58.3 ms | 25.5 MB |

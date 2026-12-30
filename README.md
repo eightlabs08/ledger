@@ -12,7 +12,7 @@ Claude Code built it live in Blood 0.0.25, a pre-alpha language, and on 2026-12-
 
 ## What the summary contains
 
-Contract v3 is one JSON object. `tools/oracle.py` is the reference and every build has to match it, with integers exact and cost within 0.000001.
+Contract v2 is one JSON object. `tools/oracle.py` is the reference and every build has to match it, with integers exact and cost within 0.000001.
 
 | Key | Meaning |
 |---|---|
@@ -159,6 +159,8 @@ On the 20 MB file the WASM build took a median of 66.7 ms inside Node v20.19.4 a
 
 The git history is kept whole, dead ends included. Read it with `git log --reverse`. The author name on every commit was set to Eight Labs once before publishing, which changed the commit IDs; the content and order of the commits did not change.
 
+Commits from 2026-12-30 call the intermediate steps of contract v2 "v2" and "v3".
+
 The target came first. A synthetic data generator, a Python reference and a failing acceptance test were written before any Blood code, and Claude Code then built the analyzer against them.
 
 | Commit | What happened |
@@ -188,7 +190,7 @@ The target came first. A synthetic data generator, a Python reference and a fail
 | `fde548e` | Failing tests for the new rates and `unpriced_models` (red) |
 | `0c81dc4` | Blood analyzer prices Opus 4.8, Opus 5.5 and Sonnet 5.5 and names unpriced models |
 | `74eb409` | Node twin does the same |
-| `9433c89` | WASM rebuilt for contract v3 |
+| `9433c89` | WASM rebuilt for contract v2 |
 | `ae6f52d` | Browser page names models it has no rate for |
 | `519f852` | Benchmark script cites the published commit IDs |
 | `849baab` | Benchmarks and build notes for 0.0.28 |

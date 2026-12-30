@@ -1,4 +1,4 @@
-"""Pins summary contract v3. Every later implementation must match oracle.py numerically.
+"""Pins summary contract v2. Every later implementation must match oracle.py numerically.
 
 Run: python3 -m pytest tools/test_oracle.py -v
 All data here is synthetic.

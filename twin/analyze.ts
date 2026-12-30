@@ -1,6 +1,6 @@
 /**
  * Node twin of the Blood analyzer: `node analyze.mjs SESSION.jsonl` prints the
- * contract v3 summary as JSON. tools/oracle.py is the reference.
+ * contract v2 summary as JSON. tools/oracle.py is the reference.
  */
 import { isUtf8 } from "node:buffer";
 import { createReadStream, readFileSync } from "node:fs";

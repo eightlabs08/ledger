@@ -1,4 +1,4 @@
-"""Reference implementation of summary contract v3.
+"""Reference implementation of summary contract v2.
 
 Every other analyzer (Blood, Node/TS, WASM) must match this output: all integers
 exactly, cost_usd within 1e-6. Rates come from pricing.json, which records the
@@ -63,7 +63,7 @@ def _cost(by_model, rates_by_model):
 
 
 def summarize(path, pricing):
-    """Return the contract v3 dict for the .jsonl session at path."""
+    """Return the contract v2 dict for the .jsonl session at path."""
     lines = 0
     totals = dict.fromkeys(TOKEN_FIELDS, 0)
     by_model = {}

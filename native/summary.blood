@@ -1,4 +1,4 @@
-/// Summary contract v3: usage counts once per message.id, a tool call once per tool_use id,
+/// Summary contract v2: usage counts once per message.id, a tool call once per tool_use id,
 /// lines per line, and models without a rate are named.
 /// `tools/oracle.py` is the reference.
 namespace ledger

@@ -1,4 +1,4 @@
-/// `ledger SESSION.jsonl`: print the contract v3 summary as JSON on stdout.
+/// `ledger SESSION.jsonl`: print the contract v2 summary as JSON on stdout.
 namespace ledger
 
 /// Bytes asked of each read; the buffer only grows beyond this for a longer line.

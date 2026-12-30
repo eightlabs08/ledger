@@ -78,7 +78,7 @@ and no rate is named in `unpriced_models`, and the native binary also prints a w
 - `native/main.blood`: arguments, chunked file reading, output.
 - `native/wasm.blood`: the WASM export, over the same rules.
 - `web/`: the page, `bridge.js` and the built `ledger.wasm`.
-- `native/summary.blood`: the contract rules (now v3), shared by both builds.
+- `native/summary.blood`: the contract rules (now v2), shared by both builds.
 - `native/pricing.blood`: rates copied from `tools/pricing.json`. A test fails if they differ.
 - `twin/analyze.ts`: the Node twin. It reads `tools/pricing.json` at run time.
 

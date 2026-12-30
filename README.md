@@ -2,7 +2,7 @@
 
 Ledger reads a Claude Code `.jsonl` session file and reports tokens, estimated cost, usage by model and calls by tool. It is written in [Blood](https://github.com/anomalyco/blood) and ships as a native binary and as a WebAssembly build that runs in your browser. In the browser your session file is processed on your device and never uploaded.
 
-Claude Code built it live in Blood 0.0.25, a pre-alpha language. Blood is made by its own authors and is credited here as a reference only. Ledger is by Eight Labs.
+Claude Code built it live in Blood 0.0.25, a pre-alpha language, and on 2026-12-30 moved it to Blood 0.0.28 and fixed two bugs in a second recorded session. Blood is made by its own authors and is credited here as a reference only. Ledger is by Eight Labs.
 
 ## Privacy and data
 
@@ -12,24 +12,29 @@ Claude Code built it live in Blood 0.0.25, a pre-alpha language. Blood is made b
 
 ## What the summary contains
 
-Contract v1 is one JSON object. `tools/oracle.py` is the reference and every build has to match it, with integers exact and cost within 0.000001.
+Contract v3 is one JSON object. `tools/oracle.py` is the reference and every build has to match it, with integers exact and cost within 0.000001.
 
 | Key | Meaning |
 |---|---|
 | `lines` | Count of valid lines |
 | `totals` | `input_tokens`, `output_tokens`, `cache_read_input_tokens`, `cache_creation_input_tokens` |
-| `by_model` | The same four counts for each model, plus `messages` |
+| `by_model` | The same four counts for each model, plus `messages` (distinct messages, not lines) |
 | `by_tool` | Number of `tool_use` calls for each tool name |
 | `cost_usd` | Estimated cost in US dollars |
+| `unpriced_models` | Sorted names of models that have tokens but no rate, so their cost is missing from `cost_usd` |
 
 A line counts when it is not blank, is valid UTF-8 and is strict JSON. Anything else is skipped.
 
+Claude Code writes one line per content block and repeats the response's `message.usage` on each of them. Ledger counts usage once per `message.id`; if the repeats of one id ever differ, the last line wins. A usage line with no `message.id` counts on its own. `lines` and `by_tool` stay per line.
+
 ### Known limits
 
-- Every line is added up. A real log that repeats one message (same `message.id`) is counted more than once, so totals and cost can be too high. Removing repeats is future work.
-- Rates are list prices per million tokens, taken from the [official pricing page](https://platform.claude.com/docs/en/about-claude/pricing) on 2026-12-28. They are stored in `tools/pricing.json`.
-- Priced models are `claude-opus-5-6`, `claude-sonnet-5-6`, `claude-haiku-4-5-20251001` and `claude-haiku-4-5`. Every other model counts its tokens but costs zero. That includes Claude Haiku 5.5, whose rate depends on prompt length.
-- Cache writes use the 5 minute rate. One hour cache writes cost more, so they are under-estimated.
+- Until 2026-12-30 every line was added up, so real logs were overcounted. On Ledger's own 12 build logs, 402 lines carried usage but only 161 message ids were distinct, and output tokens came to 551,594 instead of 210,176. Contract v2 fixed this.
+- Rates are list prices per million tokens, taken from the [official pricing page](https://platform.claude.com/docs/en/about-claude/pricing) on 2026-12-30. They are stored in `tools/pricing.json`.
+- Priced models are `claude-opus-5-6`, `claude-opus-5-5`, `claude-opus-4-8`, `claude-sonnet-5-6`, `claude-sonnet-5-5`, `claude-haiku-4-5-20251001` and `claude-haiku-4-5`. Any other model with tokens is named in `unpriced_models`, and the native binary prints a warning to standard error. That includes Claude Haiku 5.5, whose rate depends on prompt length.
+- Cache writes use the 5 minute rate. One hour cache writes cost more, so they are under-estimated. Fast mode and US-only inference are not modelled either.
+- A message whose last line has no model counts in `totals` but costs nothing and has no name to list.
+- Keeping one entry per message id costs memory. Native peak memory on the 20 MB sample went from 2.0 MB to 3.7 MB.
 
 ## Get it
 
@@ -40,14 +45,14 @@ cd ledger
 
 You need
 
-- Blood 0.0.25, the only version tested
+- Blood 0.0.28. `native/package.blood` pins it; install it with `blood toolchain install 0.0.28` if you have another version
 - Clang 16 or newer
 - Node 20 or newer, for the Node twin and the WASM checks
 - Python 3 with pytest, for the tests
 
 The native build was tested on one machine, an Apple silicon Mac with Apple clang 21.
 
-Blood's own README gives this install method. It fetches the latest release, which may be newer than 0.0.25. Read the script before you run it.
+Blood's own README gives this install method. It fetches the latest release, which may be newer than 0.0.28. Read the script before you run it. After installing, `blood toolchain install 0.0.28` fetches the tested version alongside it.
 
 ```sh
 curl -fsSLO https://github.com/anomalyco/blood/raw/HEAD/tools/install/install.sh
@@ -118,32 +123,34 @@ With `BLOOD_WASM_LD` unset the script looks for an installed Android NDK. To use
 
 ## Benchmarks
 
-These are our own measurements from 2026-12-28 on one Apple M3 Max, on battery power, with synthetic input. Times are medians of 30 runs for the whole process (startup, reading, parsing and adding up), with the file already in the page cache. Every output was checked against the reference before timing. The Node twin does the same job in TypeScript. MB means one million bytes, and the larger file is the smaller one repeated 10 times. [BENCHMARKS.md](BENCHMARKS.md) has the minimum and maximum times and the method.
+These are our own measurements from 2026-12-30 on one Apple M3 Max, on battery power, with synthetic input, after the move to Blood 0.0.28 and both fixes. Times are medians of 30 runs for the whole process (startup, reading, parsing and adding up), with the file already in the page cache. Every output was checked against the reference before timing. The Node twin does the same job in TypeScript. MB means one million bytes, and the larger file is the smaller one repeated 10 times, so under the current rules every message id in its last nine copies is a repeat. [BENCHMARKS.md](BENCHMARKS.md) has the minimum and maximum times, the method and the first measurement from 2026-12-28.
 
 | Input | Build | Median time | Peak memory |
 |---|---|---|---|
-| 20 MB | Blood native | 45.3 ms | 2.0 MB |
-| 20 MB | Node v20.19.4 twin | 176.2 ms | 49.2 MB |
-| 20 MB | Node v24.22.3 twin | 156.0 ms | 61.5 MB |
-| 200 MB | Blood native | 405.0 ms | 2.0 MB |
-| 200 MB | Node v20.19.4 twin | 1247.4 ms | 53.8 MB |
-| 200 MB | Node v24.22.3 twin | 1062.0 ms | 68.2 MB |
+| 20 MB | Blood native | 48.1 ms | 3.7 MB |
+| 20 MB | Node v20.19.4 twin | 196.1 ms | 57.4 MB |
+| 20 MB | Node v24.22.3 twin | 173.4 ms | 71.0 MB |
+| 200 MB | Blood native | 432.6 ms | 3.7 MB |
+| 200 MB | Node v20.19.4 twin | 1396.1 ms | 93.4 MB |
+| 200 MB | Node v24.22.3 twin | 1211.6 ms | 136.8 MB |
 
 | Blood native compared with | 20 MB | 200 MB |
 |---|---|---|
-| Node v20.19.4 | 3.89x faster | 3.08x faster |
-| Node v24.22.3 | 3.44x faster | 2.62x faster |
+| Node v20.19.4 | 4.08x faster | 3.23x faster |
+| Node v24.22.3 | 3.61x faster | 2.80x faster |
+
+On 2026-12-28, on Blood 0.0.25 before the fixes, the same benchmark gave 45.3 ms and 2.0 MB for Blood on the 20 MB file, and 3.44x faster than Node v24.22.3. The two runs were on different days, both on battery, so small differences between them are not meaningful.
 
 ### Where Blood loses
 
-- The shipped artifact is bigger, 434,899 bytes against 5,994 for the twin's script. The Node runtime that script needs is not counted.
-- It took more code, about 235 lines without tests against 215 for the twin.
+- The shipped artifact is bigger, 450,931 bytes against 7,357 for the twin's script. The Node runtime that script needs is not counted.
+- It takes more code, 406 lines without tests against 249 for the twin (228 lines of TypeScript and a 21 line type shim).
 
 The developer experience comparison is not like for like. The twin was written afterwards, with the reference, the Blood solution and its hard cases already in hand.
 
 ### WASM
 
-On the 20 MB file the WASM build took a median of 61.7 ms inside Node v20.19.4 and 58.3 ms inside Node v24.22.3. That timing covers the analysis only, with the module compiled and the file already read, so do not compare it with the table above. Timed as a whole process it took 117.6 ms on Node v20.19.4, against 44.9 ms for the native binary in the same run. WASM is slower than native and uses more memory, because it holds the whole file while native streams it. One headless Chrome 159 run showed 66 ms. Browser file size limits were not measured.
+On the 20 MB file the WASM build took a median of 66.7 ms inside Node v20.19.4 and 60.0 ms inside Node v24.22.3 (2026-12-30, Blood 0.0.28). That timing covers the analysis only, with the module compiled and the file already read, so do not compare it with the table above. Timed as a whole process on 2026-12-28 (Blood 0.0.25) it took 117.6 ms on Node v20.19.4, against 44.9 ms for the native binary in the same run. WASM is slower than native and uses more memory, because it holds the whole file while native streams it. One headless Chrome 159 run of the 0.0.25 build showed 66 ms. Browser file size limits were not measured.
 
 ## How it was built
 
@@ -168,10 +175,26 @@ The target came first. A synthetic data generator, a Python reference and a fail
 | `017e352` | Benchmark redone to name both Node versions and state where Blood loses |
 | `8fccc09` | Failing WASM test |
 | `7465373` | WASM build and browser page |
+| `fe920b4` | Second session, 2026-12-30. Package pinned to Blood 0.0.28; every check passed with no code change |
+| `8e54e17` | WASM rebuilt on 0.0.28. The first try in the session timed out probing the compiler; the retry worked |
+| `4763267` | Failing tests for counting usage once per message id (red) |
+| `6f85cb1` | Blood analyzer counts usage once per message id |
+| `43f1a9f` | Node twin does the same |
+| `3e845a5` | WASM rebuilt for contract v2 |
+| `21d48e0` | Browser page note corrected |
+| `fde548e` | Failing tests for the new rates and `unpriced_models` (red) |
+| `0c81dc4` | Blood analyzer prices Opus 4.8, Opus 5.5 and Sonnet 5.5 and names unpriced models |
+| `74eb409` | Node twin does the same |
+| `9433c89` | WASM rebuilt for contract v3 |
+| `ae6f52d` | Browser page names models it has no rate for |
+| `519f852` | Benchmark script cites the published commit IDs |
+| `849baab` | Benchmarks and build notes for 0.0.28 |
 
 ## Where Ledger differs from the reference
 
 None of these occur in the synthetic files.
+
+- Message ids that differ only in invalid UTF-16 surrogate escapes are merged into one id.
 
 - A token value outside the signed 64 bit range counts as zero.
 - Totals past that range stop the program with an overflow trap.

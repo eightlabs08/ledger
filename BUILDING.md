@@ -1,6 +1,13 @@
 # Building the Ledger analyzer (Blood)
 
-Needs Blood 0.0.25 and Clang 16+. Tested on macOS (Apple silicon) with Apple clang.
+Needs Blood 0.0.28 and Clang 16+. Tested on macOS (Apple silicon) with Apple clang.
+
+`native/package.blood` pins the toolchain (`toolchain: "0.0.28"`), so the `blood` command uses
+0.0.28 inside `native/` even when another version is your default. If 0.0.28 is not installed,
+run `blood toolchain install 0.0.28`. The project was built on 0.0.25 and moved to 0.0.28 on
+2026-12-30 with no source changes needed (`blood rewrite --to 0.0.28 --from 0.0.25` found
+nothing to change). Without `BLOOD_CC=/usr/bin/clang` the native link still fails on our machine
+on both versions (`dlopen refused /usr/local/opt/llvm/lib/libLLVM.dylib`).
 
 ```sh
 export PATH="$HOME/.blood/bin:$PATH"
@@ -22,7 +29,7 @@ Same contract, same output. Needs Node 20+; `typescript` is its only dependency.
 node twin/dist/analyze.mjs path/to/session.jsonl
 
 python3 -I compare.py                     # checks Blood and the twin
-python3 -m pytest tools/                  # needs both built
+python3 -m pytest tools/                  # needs both built, and a Python that has pytest
 /usr/bin/python3 -I tools/bench.py        # Node on PATH and Node 24; rewrites BENCHMARKS.md section
 ```
 
@@ -56,12 +63,22 @@ python3 -I compare.py
 python3 -I tools/hostile_check.py
 ```
 
+## Rates
+
+`tools/pricing.json` holds list prices in USD per million tokens, read from
+https://platform.claude.com/docs/en/about-claude/pricing on 2026-12-30 (first read 2026-12-28).
+Priced models: `claude-opus-5-6`, `claude-opus-5-5`, `claude-opus-4-8`, `claude-sonnet-5-6`,
+`claude-sonnet-5-5`, `claude-haiku-4-5-20251001` and `claude-haiku-4-5`. Cache writes use the
+5-minute rate; 1-hour writes, fast mode and US-only inference cost more and are not modelled.
+Claude Haiku 5.5 is not priced because its rate depends on prompt length. Any model with tokens
+and no rate is named in `unpriced_models`, and the native binary also prints a warning to stderr.
+
 ## Layout
 
 - `native/main.blood`: arguments, chunked file reading, output.
 - `native/wasm.blood`: the WASM export, over the same rules.
 - `web/`: the page, `bridge.js` and the built `ledger.wasm`.
-- `native/summary.blood`: the contract v1 rules, shared by both builds.
+- `native/summary.blood`: the contract rules (now v3), shared by both builds.
 - `native/pricing.blood`: rates copied from `tools/pricing.json`. A test fails if they differ.
 - `twin/analyze.ts`: the Node twin. It reads `tools/pricing.json` at run time.
 
@@ -80,5 +97,6 @@ None of these occur in the synthetic fixtures.
 - A lone UTF-16 surrogate escape (`"\ud800"`) in a model or tool name becomes U+FFFD.
 - Integers over 4300 digits: Python skips the line, this counts it.
 - Nesting deeper than 100000 skips the line.
-- Model and tool names are keys in Blood's unseeded `Map`, so a file crafted to collide
-  hashes could make a run slow.
+- Model and tool names, and since contract v2 message ids, are keys in Blood's unseeded `Map`,
+  so a file crafted to collide hashes could make a run slow.
+- Message ids that differ only in invalid UTF-16 surrogate escapes are merged into one id.

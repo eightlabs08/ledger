@@ -14,6 +14,7 @@
   th, td { border-bottom: 1px solid #ddd; padding: .35rem .5rem; text-align: right; overflow-wrap: anywhere; }
   th:first-child, td:first-child { text-align: left; }
   .note { color: #555; font-size: .9rem; }
+  .warning { border-left: 4px solid #b4532a; background: #f6eee8; padding: .5rem .75rem; overflow-wrap: anywhere; }
 </style>
 </head>
 <body>
@@ -71,8 +72,14 @@
   function render(summary) {
     result.replaceChildren();
     const cost = summary.cost_usd.toLocaleString("en-US", { style: "currency", currency: "USD" });
-    result.append(element("h2", `Estimated cost ${cost}`),
-      element("p", `${number.format(summary.lines)} valid lines`));
+    result.append(element("h2", `Estimated cost ${cost}`));
+    if (summary.unpriced_models.length) {
+      const warning = element("p",
+        `No rate for ${summary.unpriced_models.join(", ")}. The estimated cost leaves them out.`);
+      warning.className = "warning";
+      result.append(warning);
+    }
+    result.append(element("p", `${number.format(summary.lines)} valid lines`));
     table("Tokens", ["Kind", "Count"],
       FIELDS.map(([key, label]) => [label, number.format(summary.totals[key])]));
     table("Models", ["Model", ...FIELDS.map(([, label]) => label), "Messages"],

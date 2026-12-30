@@ -35,6 +35,16 @@ python3 -m pytest tools/                  # needs both built, and a Python that 
 
 The twin loses precision above 2^53 on token values and totals.
 
+`npm run build` needs a Node built for the same architecture as the installed `typescript`
+package. On our machine the default `node` was x64 and the package arm64, so the build failed and
+left the old `twin/dist/` in place, where `compare.py` would still pass against stale code. Check
+the build's exit status. We build with nvm's arm64 Node 20.19.4.
+
+Benchmarks: run `tools/bench.py` on mains power; it writes "on battery power" or "on mains power"
+into its output. It rewrites the "Blood vs Node twin" section of `BENCHMARKS.md`, so notes added
+to that section by hand are lost on the next run. Keep them under "What changed" instead. The
+2026-12-31 run (mains) and the 2026-12-30 run (battery) are side by side there.
+
 ## Browser build (WASM)
 
 ```sh
